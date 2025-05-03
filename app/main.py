@@ -173,3 +173,6 @@ async def main():
     print(f"- {os.path.join(output_dir, 'seed_comparison_summary.csv')}")
 
     return combined_df
+
+if __name__ == "__main__":
+    asyncio.run(main())
