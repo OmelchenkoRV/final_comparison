@@ -61,7 +61,7 @@ def compare_algorithms_enhanced(
         support_costs: List[float],
         daily_orders: List[List[float]],
         n_days: int,
-        provider_range: List[int] = [2, 3, 4, 5],
+        provider_range: List[int] = [3, 4, 5, 6, 7],
         nsga2_pop: int = 200,
         nsga2_gen: int = 300,
         mopso_particles: int = 500,
