@@ -2,15 +2,17 @@ import numpy as np
 from pymoo.core.problem import Problem
 from pymoo.algorithms.moo.nsga2 import NSGA2
 from pymoo.optimize import minimize
-from pymoo.operators.crossover.sbx import SBX
-from pymoo.operators.mutation.pm import PM
-from pymoo.operators.sampling.rnd import FloatRandomSampling
+from pymoo.operators.sampling.rnd import BinaryRandomSampling
+from pymoo.operators.crossover.pntx import PointCrossover
+from pymoo.operators.mutation.bitflip import BitflipMutation
 from pymoo.core.repair import Repair
+from app.services.mopso import MOPSO
 
 
 class ServicePackageRepair(Repair):
     """
-    Repair operator to ensure at most one provider per service.
+    Repair operator that enforces MOPSO's constraints but DOES NOT
+    restrict one provider per service to match MOPSO's behavior.
     """
 
     def _do(self, problem, X, **kwargs):
@@ -18,21 +20,36 @@ class ServicePackageRepair(Repair):
 
         k = problem.k  # Number of services
         m = problem.m  # Number of providers
+        mopso = problem.mopso  # Access to MOPSO instance
 
         for i in range(len(X)):
             x = X_repaired[i]
             mat = x.reshape(k, m)
 
-            # For each service, keep only the provider with highest value if multiple > 0.5
-            for service in range(k):
-                providers = mat[service, :]
-                if np.sum(providers > 0.5) > 1:
-                    # Find provider with highest value
-                    best_provider = np.argmax(providers)
-                    # Set all others to 0
+            # Check MOPSO constraints instead of enforcing one provider per service
+            valid = mopso.check_constraints(mat.astype(float))
+            if not valid:
+                # Simple repair: try removing some allocations to satisfy constraints
+                selected_positions = []
+                for service in range(k):
                     for provider in range(m):
-                        if provider != best_provider:
-                            mat[service, provider] = 0.0
+                        if mat[service, provider] > 0:
+                            selected_positions.append((service, provider))
+
+                # Try removing allocations one by one
+                if selected_positions:
+                    np.random.shuffle(selected_positions)
+                    for service, provider in selected_positions:
+                        # Try removing this allocation
+                        old_value = mat[service, provider]
+                        mat[service, provider] = 0
+
+                        # Check if constraints are now satisfied
+                        if mopso.check_constraints(mat.astype(float)):
+                            break  # Stop if constraints are satisfied
+
+                        # Otherwise restore it and try another one
+                        mat[service, provider] = old_value
 
             X_repaired[i] = mat.flatten()
 
@@ -47,50 +64,52 @@ def run_nsga2(
         num_providers: int = 3,
         pop_size: int = 200,
         n_gen: int = 300,
-        seed: int = None
+        seed: int = 42  # Fixed seed to match other methods
 ):
     """
     Run NSGA-II on the same two-objective service‑package problem:
       1) maximise IT‑company profit
       2) maximise provider profit
 
-    Decision variables x are continuous in [0,1]^(k*m), and we threshold at 0.5
-    to decide which (service,provider) pairs are selected.
+    This version allows multiple providers per service to match MOPSO's behavior.
+    It uses binary representation and directly uses MOPSO's evaluation function.
 
     Returns the pymoo result object, whose .X and .F fields hold the Pareto front.
     """
-    # Set random seed if provided
-    if seed is not None:
-        np.random.seed(seed)
+    # Set random seed
+    np.random.seed(seed)
 
-    # turn inputs into numpy
-    price = np.array(price)
-    support_cost = np.array(support_cost)
-    daily_orders = np.array(daily_orders)
-    k = len(price)
-    m = num_providers
-    avg_orders = np.mean(daily_orders, axis=0)
+    # Create MOPSO instance for evaluation and constraints
+    mopso = MOPSO(
+        price=price,
+        support_cost=support_cost,
+        daily_orders=daily_orders,
+        n_days=n_days,
+        num_providers=num_providers,
+        num_particles=0,  # No particles needed
+        max_iter=0,  # No iterations needed
+        bounds=(0.0, 1.0)
+    )
 
-    # Use the same discount factors as in other methods
-    # This is critical for comparison with brute force
-    np.random.seed(42)  # Use a fixed seed to match brute force
-    r = np.random.rand(k, m) * 0.1
+    # Extract dimensions
+    k = mopso.k
+    m = mopso.m
 
-    # Print for debugging
-    print(f"DEBUG: Using {k} services and {m} providers")
-    print(f"DEBUG: Price array: {price}")
-    print(f"DEBUG: Support cost array: {support_cost}")
-    print(f"DEBUG: First few discount factors: {r[:2, :2]}")
+    print(f"DEBUG: NSGA-II - Using {k} services and {m} providers")
+    print(f"DEBUG: NSGA-II - Multiple providers per service ENABLED")
+    print(f"DEBUG: NSGA-II - Population size: {pop_size}, Generations: {n_gen}")
 
     class ServicePackageProblem(Problem):
         def __init__(self):
-            self.k = k  # Store for repair operator
+            self.k = k
             self.m = m
+            self.mopso = mopso
+
+            # Binary problem
             super().__init__(
                 n_var=k * m,
                 n_obj=2,
-                xl=0.0,
-                xu=1.0
+                type_var=np.bool_
             )
 
         def _evaluate(self, X, out, *args, **kwargs):
@@ -99,70 +118,44 @@ def run_nsga2(
             F2 = np.zeros(n)
 
             for idx, x in enumerate(X):
-                mat = x.reshape((k, m))
-                binary = (mat > 0.5).astype(float)
+                # Convert to float matrix for MOPSO evaluation
+                mat = x.reshape(k, m).astype(float)
 
-                # objective 1: IT profit
-                itp = 0.0
-                # objective 2: provider profit
-                provp = 0.0
+                # Use MOPSO's evaluation function directly
+                try:
+                    obj1, obj2 = mopso.evaluate_objectives(mat)
 
-                # Track which services are selected (maximum of one provider per service)
-                selected_services = np.zeros(k, dtype=bool)
-                selected_providers = np.full(k, -1)  # -1 means no provider selected
+                    # pymoo always minimises, so negate
+                    F1[idx] = -obj1
+                    F2[idx] = -obj2
 
-                # First, determine selected providers
-                for i in range(k):
-                    for j in range(m):
-                        if binary[i, j] > 0 and not selected_services[i]:
-                            selected_services[i] = True
-                            selected_providers[i] = j
+                    # Debug first solution in each batch
+                    if idx == 0:
+                        print(f"\nEvaluating solution:")
+                        print(f"IT profit: {obj1:.4f}, Provider profit: {obj2:.4f}")
+                        print(f"Valid according to MOPSO constraints: {mopso.check_constraints(mat)}")
 
-                # Then calculate profits based on selections
-                for i in range(k):
-                    j = selected_providers[i]
-                    if j >= 0:  # If a provider was selected for this service
-                        discount = r[i, j]
+                        # Count services with multiple providers
+                        multi_prov = 0
+                        for i in range(k):
+                            if np.sum(mat[i, :] > 0) > 1:
+                                multi_prov += 1
+                        print(f"Services with multiple providers: {multi_prov}")
 
-                        # Total revenue from this service
-                        service_revenue = price[i] * avg_orders[i]
-
-                        # IT company gets (1-discount) of the revenue
-                        it_revenue = service_revenue * (1 - discount)
-                        itp += it_revenue
-
-                        # Provider gets discount portion of revenue
-                        provider_revenue = service_revenue * discount
-
-                        # Provider incurs support costs
-                        provider_cost = support_cost[i] * avg_orders[i] * 0.7
-
-                        # Provider profit is revenue minus cost
-                        provider_profit = provider_revenue - provider_cost
-                        provp += provider_profit
-
-                # pymoo always minimises, so negate
-                F1[idx] = -itp
-                F2[idx] = -provp
-
-                # Debug the first solution evaluated in each generation
-                if idx == 0:
-                    selected_idx = np.where(selected_services)[0]
-                    selected_prov = selected_providers[selected_idx]
-                    print(f"\nFirst solution in evaluation batch:")
-                    print(f"Selected services: {selected_idx}")
-                    print(f"With providers: {selected_prov}")
-                    print(f"IT profit: {itp:.4f}")
-                    print(f"Provider profit: {provp:.4f}")
+                except Exception as e:
+                    print(f"Error evaluating solution {idx}: {e}")
+                    # Assign poor fitness to invalid solutions
+                    F1[idx] = 0.0
+                    F2[idx] = 0.0
 
             out["F"] = np.column_stack([F1, F2])
 
     problem = ServicePackageProblem()
 
-    # Configure genetic operators
-    crossover = SBX(prob=0.9, eta=15)
-    mutation = PM(eta=20)
-    sampling = FloatRandomSampling()
+    # Binary operators for binary problem
+    sampling = BinaryRandomSampling()
+    crossover = PointCrossover(n_points=2)
+    mutation = BitflipMutation()
     repair = ServicePackageRepair()
 
     algorithm = NSGA2(
@@ -175,6 +168,8 @@ def run_nsga2(
     )
 
     try:
+        print(f"Starting NSGA-II optimization...")
+
         res = minimize(
             problem,
             algorithm,
@@ -183,7 +178,7 @@ def run_nsga2(
             verbose=True
         )
 
-        if res.F is not None:
+        if res.F is not None and len(res.F) > 0:
             unique_F = np.unique(res.F, axis=0)
 
             print(f"\n📊 [NSGA-II] Final Pareto front ({len(unique_F)} unique solutions):")
@@ -194,26 +189,36 @@ def run_nsga2(
             if len(unique_F) > 10:
                 print(f"  ... and {len(unique_F) - 10} more solutions")
 
-            # Find solution with maximum provider profit (closest to brute force)
-            best_provider_idx = np.argmax(-unique_F[:, 1])
-            best_provider_profit = -unique_F[best_provider_idx, 1]
-            corresponding_it = -unique_F[best_provider_idx, 0]
-            print(f"\nBest solution for provider profit:")
-            print(f"  → IT: {corresponding_it:.4f}, Provider: {best_provider_profit:.4f}")
+            # Find best provider profit solution (closest to brute force)
+            best_prov_idx = np.argmax(-unique_F[:, 1])
+            best_prov_profit = -unique_F[best_prov_idx, 1]
+            corresponding_it = -unique_F[best_prov_idx, 0]
 
-            # Extract the corresponding solution
-            best_solution = res.X[best_provider_idx].reshape(k, m)
-            binary_solution = (best_solution > 0.5).astype(int)
-            print(f"\nBinary solution matrix (rows=services, cols=providers):")
-            print(binary_solution)
+            print(f"\nBest Provider profit solution:")
+            print(f"  → IT: {corresponding_it:.4f}, Provider: {best_prov_profit:.4f}")
 
-            # Show which provider is selected for each service
-            for i in range(k):
-                selected = np.where(binary_solution[i] > 0)[0]
-                if len(selected) > 0:
-                    print(f"Service {i}: Provider {selected[0]}")
-                else:
-                    print(f"Service {i}: No provider selected")
+            # Show the solution details
+            if hasattr(res, 'X') and len(res.X) > best_prov_idx:
+                best_solution = res.X[best_prov_idx].reshape(k, m)
+                print(f"\nBest provider profit solution matrix:")
+                print(best_solution)
+
+                # Count how many providers each service has
+                for i in range(k):
+                    providers = np.where(best_solution[i] > 0)[0]
+                    if len(providers) == 0:
+                        print(f"Service {i}: No providers")
+                    elif len(providers) == 1:
+                        print(f"Service {i}: Provider {providers[0]}")
+                    else:
+                        print(f"Service {i}: Multiple providers {providers}")
+
+                # Verify with MOPSO evaluator
+                direct_obj = mopso.evaluate_objectives(best_solution.astype(float))
+                print(f"\nVerified with MOPSO evaluator:")
+                print(f"IT profit: {direct_obj[0]:.4f}")
+                print(f"Provider profit: {direct_obj[1]:.4f}")
+                print(f"Valid solution: {mopso.check_constraints(best_solution.astype(float))}")
 
         else:
             print("⚠️ No valid solutions found in the Pareto front.")
