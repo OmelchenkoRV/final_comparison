@@ -3,8 +3,9 @@ import asyncio
 import matplotlib.pyplot as plt
 import pandas as pd
 import numpy as np
-from typing import List
-import time
+# Add this near the top of app/main.py
+import matplotlib
+matplotlib.use('Agg')  # Use non-interactive backend
 
 # Import comparison functions
 from app.services.comparison_extension import compare_algorithms_enhanced
@@ -75,9 +76,6 @@ async def run_diagnostic_comparison(calc_req, provider_range, use_different_seed
                         print("WARNING: Fronts are suspiciously similar - check for implementation issues!")
         except Exception as e:
             print(f"Error analyzing fronts for {num_providers} providers: {e}")
-
-    # Display the figure
-    plt.show()
 
     return results_df
 
