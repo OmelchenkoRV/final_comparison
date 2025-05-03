@@ -3,9 +3,14 @@ import numpy as np
 from typing import List, Tuple, Dict, Any
 import pandas as pd
 import time
+import os  # Add this import
 from app.services.mopso import MOPSO
 from app.services.bruteforce import find_best_solution
 from app.services.pymoo_nsga2 import run_nsga2
+
+# Create output directory
+output_dir = os.path.join(os.getcwd(), "output")
+os.makedirs(output_dir, exist_ok=True)
 
 
 def calculate_mse(front1: List[Tuple[float, float]], front2: List[Tuple[float, float]]) -> float:
@@ -43,8 +48,12 @@ def save_pareto_front_details(fronts: Dict[str, List[Tuple[float, float]]], file
             })
 
     df = pd.DataFrame(all_rows)
-    df.to_csv(filename, index=False)
-    print(f"Saved Pareto front details to {filename}")
+    output_path = os.path.join(output_dir, filename)
+    try:
+        df.to_csv(output_path, index=False)
+        print(f"Saved Pareto front details to {output_path}")
+    except Exception as e:
+        print(f"Error saving Pareto front details: {e}")
 
 
 def compare_algorithms_enhanced(
@@ -68,6 +77,9 @@ def compare_algorithms_enhanced(
     3. Logs progress of optimization
     4. Ensures independent evolution
     """
+    print(f"Current working directory: {os.getcwd()}")
+    print(f"Output directory: {output_dir}")
+
     # Setup DataFrame to collect results
     results = {
         'num_providers': [],
@@ -230,11 +242,9 @@ def compare_algorithms_enhanced(
         print(f"  - Pareto front size: {len(nsga2_front)}")
         print(f"  - Runtime: {nsga2_runtime:.2f} seconds")
 
-        # Save detailed Pareto front points
-        save_pareto_front_details(
-            all_fronts,
-            f"pareto_front_details_{num_providers}_providers.csv"
-        )
+        # Save detailed Pareto front details
+        pareto_front_filename = f"pareto_front_details_{num_providers}_providers.csv"
+        save_pareto_front_details(all_fronts, pareto_front_filename)
 
         # Plot individual comparison if requested
         if plot_individual:
@@ -256,14 +266,28 @@ def compare_algorithms_enhanced(
             ax.set_title(f"Pareto-fronts with {num_providers} providers")
             ax.legend()
             ax.grid(True)
-            plt.savefig(f"comparison_{num_providers}_providers.png")
-            plt.close()
+
+            # Save figure with proper path and error handling
+            output_path = os.path.join(output_dir, f"comparison_{num_providers}_providers.png")
+            try:
+                fig.savefig(output_path)
+                print(f"Successfully saved figure to {output_path}")
+            except Exception as e:
+                print(f"Error saving figure: {e}")
+
+            plt.close(fig)  # Close figure to free memory
 
     # Create DataFrame from results
     df = pd.DataFrame(results)
 
-    # Save complete results
-    df.to_csv(f"comparison_results_{'different_seeds' if use_different_seeds else 'same_seed'}.csv", index=False)
+    # Save complete results with proper path and error handling
+    results_filename = f"comparison_results_{'different_seeds' if use_different_seeds else 'same_seed'}.csv"
+    results_path = os.path.join(output_dir, results_filename)
+    try:
+        df.to_csv(results_path, index=False)
+        print(f"Successfully saved results to {results_path}")
+    except Exception as e:
+        print(f"Error saving results: {e}")
 
     # Plot summary results
     fig, axs = plt.subplots(2, 2, figsize=(15, 10))
@@ -305,7 +329,15 @@ def compare_algorithms_enhanced(
     fig.suptitle(title, fontsize=16)
     fig.subplots_adjust(top=0.92)
 
-    # Save figure
-    fig.savefig(f"algorithm_comparison_{'different_seeds' if use_different_seeds else 'same_seed'}.png")
+    # Save summary figure with proper path and error handling
+    summary_filename = f"algorithm_comparison_{'different_seeds' if use_different_seeds else 'same_seed'}.png"
+    summary_path = os.path.join(output_dir, summary_filename)
+    try:
+        fig.savefig(summary_path)
+        print(f"Successfully saved summary figure to {summary_path}")
+    except Exception as e:
+        print(f"Error saving summary figure: {e}")
+
+    plt.close(fig)  # Close figure to free memory
 
     return fig, df

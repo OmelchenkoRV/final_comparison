@@ -3,12 +3,18 @@ import asyncio
 import matplotlib.pyplot as plt
 import pandas as pd
 import numpy as np
+import os  # Add this import
 # Add this near the top of app/main.py
 import matplotlib
+
 matplotlib.use('Agg')  # Use non-interactive backend
 
 # Import comparison functions
 from app.services.comparison_extension import compare_algorithms_enhanced
+
+# Create output directory
+output_dir = os.path.join(os.getcwd(), "output")
+os.makedirs(output_dir, exist_ok=True)
 
 
 async def run_diagnostic_comparison(calc_req, provider_range, use_different_seeds=False):
@@ -32,9 +38,14 @@ async def run_diagnostic_comparison(calc_req, provider_range, use_different_seed
         log_progress=True
     )
 
-    # Save the results
-    results_df.to_csv(f"comparison_results_{'different_seeds' if use_different_seeds else 'same_seed'}.csv",
-                      index=False)
+    # Save the results with proper path
+    results_filename = f"comparison_results_{'different_seeds' if use_different_seeds else 'same_seed'}.csv"
+    results_path = os.path.join(output_dir, results_filename)
+    try:
+        results_df.to_csv(results_path, index=False)
+        print(f"Successfully saved results to {results_path}")
+    except Exception as e:
+        print(f"Error saving results: {e}")
 
     # Print summary statistics
     print("\nResults Summary:")
@@ -50,8 +61,13 @@ async def run_diagnostic_comparison(calc_req, provider_range, use_different_seed
     # Analyze pareto fronts for similarity
     for num_providers in provider_range:
         try:
-            # Load the detailed front points
-            details_df = pd.read_csv(f"pareto_front_details_{num_providers}_providers.csv")
+            # Load the detailed front points from the output directory
+            pareto_path = os.path.join(output_dir, f"pareto_front_details_{num_providers}_providers.csv")
+            if not os.path.exists(pareto_path):
+                print(f"Warning: Pareto front details file not found: {pareto_path}")
+                continue
+
+            details_df = pd.read_csv(pareto_path)
 
             # Compare fronts
             if 'MOPSO' in details_df['algorithm'].values and 'NSGA-II' in details_df['algorithm'].values:
@@ -81,8 +97,17 @@ async def run_diagnostic_comparison(calc_req, provider_range, use_different_seed
 
 
 async def main():
+    # Check if test Excel file exists
+    excel_path = "test_excel_simple.xlsx"
+    if not os.path.exists(excel_path):
+        print(f"ERROR: Test excel file not found: {excel_path}")
+        print(f"Current directory: {os.getcwd()}")
+        print(f"Directory contents: {os.listdir('.')}")
+        return
+
     # 1) Read your Excel into a CalculationRequest
-    calc_req = await process_excel_file("test_excel_simple.xlsx")
+    print(f"Reading Excel file: {excel_path}")
+    calc_req = await process_excel_file(excel_path)
 
     # Define test configurations
     provider_range = [2, 3, 4]  # Range of providers to test
@@ -106,9 +131,16 @@ async def main():
     # 4) Compare the results
     print("\n============== COMPARISON ANALYSIS ==============\n")
 
-    # Compare same seed vs different seeds
-    same_seed_df = pd.read_csv("comparison_results_same_seed.csv")
-    diff_seed_df = pd.read_csv("comparison_results_different_seeds.csv")
+    # Compare same seed vs different seeds using paths from output directory
+    same_seed_path = os.path.join(output_dir, "comparison_results_same_seed.csv")
+    diff_seed_path = os.path.join(output_dir, "comparison_results_different_seeds.csv")
+
+    if not os.path.exists(same_seed_path) or not os.path.exists(diff_seed_path):
+        print(f"ERROR: Result files not found. Check if they were created properly.")
+        return
+
+    same_seed_df = pd.read_csv(same_seed_path)
+    diff_seed_df = pd.read_csv(diff_seed_path)
 
     # Merge the dataframes
     same_seed_df['seed_config'] = 'same_seed'
@@ -126,13 +158,18 @@ async def main():
     print(pivot_table)
 
     # Save the combined analysis
-    pivot_table.to_csv("seed_comparison_summary.csv")
+    pivot_path = os.path.join(output_dir, "seed_comparison_summary.csv")
+    try:
+        pivot_table.to_csv(pivot_path)
+        print(f"Successfully saved seed comparison summary to {pivot_path}")
+    except Exception as e:
+        print(f"Error saving seed comparison summary: {e}")
 
     print("\nAnalysis complete! Check the following files for detailed results:")
-    print("- comparison_results_same_seed.csv")
-    print("- comparison_results_different_seeds.csv")
-    print("- pareto_front_details_*.csv")
-    print("- algorithm_comparison_*.png")
-    print("- seed_comparison_summary.csv")
+    print(f"- {os.path.join(output_dir, 'comparison_results_same_seed.csv')}")
+    print(f"- {os.path.join(output_dir, 'comparison_results_different_seeds.csv')}")
+    print(f"- {os.path.join(output_dir, 'pareto_front_details_*.csv')}")
+    print(f"- {os.path.join(output_dir, 'algorithm_comparison_*.png')}")
+    print(f"- {os.path.join(output_dir, 'seed_comparison_summary.csv')}")
 
     return combined_df
