@@ -1,7 +1,8 @@
 import matplotlib.pyplot as plt
 import numpy as np
-from typing import List, Tuple, Dict
+from typing import List, Tuple, Dict, Any
 import pandas as pd
+import time
 from app.services.mopso import MOPSO
 from app.services.bruteforce import find_best_solution
 from app.services.pymoo_nsga2 import run_nsga2
@@ -28,23 +29,44 @@ def calculate_mse(front1: List[Tuple[float, float]], front2: List[Tuple[float, f
     return np.mean(squared_errors)
 
 
-def compare_algorithms_extended(
+def save_pareto_front_details(fronts: Dict[str, List[Tuple[float, float]]], filename: str):
+    """Save detailed information about all Pareto front points to a CSV file."""
+    all_rows = []
+
+    for algorithm, front in fronts.items():
+        for i, point in enumerate(front):
+            all_rows.append({
+                'algorithm': algorithm,
+                'point_index': i,
+                'it_profit': point[0],
+                'provider_profit': point[1]
+            })
+
+    df = pd.DataFrame(all_rows)
+    df.to_csv(filename, index=False)
+    print(f"Saved Pareto front details to {filename}")
+
+
+def compare_algorithms_enhanced(
         prices: List[float],
         support_costs: List[float],
         daily_orders: List[List[float]],
         n_days: int,
-        provider_range: Tuple[int] = [2, 3],
+        provider_range: List[int] = [2, 3, 4, 5],
         nsga2_pop: int = 200,
         nsga2_gen: int = 300,
         mopso_particles: int = 500,
         mopso_iter: int = 20,
         plot_individual: bool = True,
-        seed: int = 42
+        use_different_seeds: bool = True,
+        log_progress: bool = True
 ) -> Tuple[plt.Figure, Dict]:
     """
-    Run MOPSO, NSGA-II and brute-force with different numbers of providers.
-    Calculate MSE between each algorithm and brute force.
-    Return plots and statistics.
+    Enhanced version that:
+    1. Uses different random seeds for each algorithm
+    2. Saves detailed Pareto front points
+    3. Logs progress of optimization
+    4. Ensures independent evolution
     """
     # Setup DataFrame to collect results
     results = {
@@ -53,17 +75,63 @@ def compare_algorithms_extended(
         'max_it_profit': [],
         'max_provider_profit': [],
         'mse_to_brute_force': [],
-        'pareto_front_size': []
+        'pareto_front_size': [],
+        'seed_used': [],
+        'runtime_seconds': []
     }
 
     # For each number of providers
     for num_providers in provider_range:
-        print(f"\n=== Comparing with {num_providers} providers ===")
+        print(f"\n{'=' * 50}")
+        print(f"=== Comparing with {num_providers} providers ===")
+        print(f"{'=' * 50}")
 
-        # Set the random seed
-        np.random.seed(seed)
+        # Store all fronts for this provider count
+        all_fronts = {}
 
-        # 1) Run MOPSO
+        # 1) Run brute force first (if feasible) so we have ground truth
+        bf_start_time = time.time()
+        if len(prices) * num_providers <= 20:  # Limit for brute force
+            print(f"\n[Brute Force] Starting brute force search...")
+            bf_front = find_best_solution(
+                prices, support_costs, daily_orders, n_days, num_providers
+            )
+            if isinstance(bf_front, tuple):
+                bf_front = [bf_front]
+            all_fronts['Brute Force'] = bf_front
+            bf_runtime = time.time() - bf_start_time
+
+            # Record brute force results
+            if bf_front:
+                bf_max_it = max([p[0] for p in bf_front])
+                bf_max_prov = max([p[1] for p in bf_front])
+
+                results['num_providers'].append(num_providers)
+                results['algorithm'].append('Brute Force')
+                results['max_it_profit'].append(bf_max_it)
+                results['max_provider_profit'].append(bf_max_prov)
+                results['mse_to_brute_force'].append(0.0)  # MSE to itself is 0
+                results['pareto_front_size'].append(len(bf_front))
+                results['seed_used'].append(42)  # Default seed for BF
+                results['runtime_seconds'].append(bf_runtime)
+
+                print(f"[Brute Force] Found {len(bf_front)} Pareto optimal solutions")
+                print(f"[Brute Force] Max IT profit: {bf_max_it:.4f}")
+                print(f"[Brute Force] Max Provider profit: {bf_max_prov:.4f}")
+                print(f"[Brute Force] Runtime: {bf_runtime:.2f} seconds")
+            else:
+                print(f"[Brute Force] No valid solutions found")
+        else:
+            print(f"Problem too large for brute force with {num_providers} providers!")
+            bf_front = []
+
+        # 2) Run MOPSO with its own seed
+        mopso_seed = 42 if not use_different_seeds else 1337
+        np.random.seed(mopso_seed)  # Set the seed
+
+        print(f"\n[MOPSO] Starting optimization with seed {mopso_seed}...")
+        mopso_start_time = time.time()
+
         mopso = MOPSO(
             price=prices,
             support_cost=support_costs,
@@ -73,11 +141,57 @@ def compare_algorithms_extended(
             num_particles=mopso_particles,
             max_iter=mopso_iter
         )
-        archive = mopso.optimize()
-        mopso_front = [(p.current_objectives[0], p.current_objectives[1]) for p in archive]
 
-        # 2) Run NSGA-II with multiple providers allowed
-        # This version doesn't enforce one provider per service
+        if log_progress:
+            # Store original optimize method to wrap it with logging
+            original_optimize = mopso.optimize
+
+            def logged_optimize(*args, **kwargs):
+                print(
+                    f"[MOPSO] Starting optimization with {mopso.num_particles} particles for {mopso.max_iter} iterations")
+
+                # Call original method
+                result = original_optimize(*args, **kwargs)
+
+                # Additional logging at the end
+                print(f"[MOPSO] Optimization complete - found {len(mopso.archive)} archive solutions")
+                return result
+
+            # Replace the method with our logged version
+            mopso.optimize = logged_optimize
+
+        archive = mopso.optimize()
+        mopso_runtime = time.time() - mopso_start_time
+        mopso_front = [(p.current_objectives[0], p.current_objectives[1]) for p in archive]
+        all_fronts['MOPSO'] = mopso_front
+
+        # MOPSO results
+        mopso_max_it = max([p[0] for p in mopso_front]) if mopso_front else 0
+        mopso_max_prov = max([p[1] for p in mopso_front]) if mopso_front else 0
+        mopso_mse = calculate_mse(mopso_front, bf_front) if bf_front else float('inf')
+
+        results['num_providers'].append(num_providers)
+        results['algorithm'].append('MOPSO')
+        results['max_it_profit'].append(mopso_max_it)
+        results['max_provider_profit'].append(mopso_max_prov)
+        results['mse_to_brute_force'].append(mopso_mse)
+        results['pareto_front_size'].append(len(mopso_front))
+        results['seed_used'].append(mopso_seed)
+        results['runtime_seconds'].append(mopso_runtime)
+
+        print(f"[MOPSO] Results:")
+        print(f"  - Max IT profit: {mopso_max_it:.4f}")
+        print(f"  - Max Provider profit: {mopso_max_prov:.4f}")
+        print(f"  - MSE to brute force: {mopso_mse:.4f}")
+        print(f"  - Pareto front size: {len(mopso_front)}")
+        print(f"  - Runtime: {mopso_runtime:.2f} seconds")
+
+        # 3) Run NSGA-II with a different seed
+        nsga2_seed = 42 if not use_different_seeds else 8675309
+
+        print(f"\n[NSGA-II] Starting optimization with seed {nsga2_seed}...")
+        nsga2_start_time = time.time()
+
         res = run_nsga2(
             price=prices,
             support_cost=support_costs,
@@ -86,43 +200,19 @@ def compare_algorithms_extended(
             num_providers=num_providers,
             pop_size=nsga2_pop,
             n_gen=nsga2_gen,
-            seed=seed
+            seed=nsga2_seed,
+            log_progress=log_progress
         )
+        nsga2_runtime = time.time() - nsga2_start_time
+
         # NSGA-II returns minimization objectives, so negate them
-        nsga2_front = [(-f[0], -f[1]) for f in res.F]
+        nsga2_front = [(-f[0], -f[1]) for f in res.F] if res is not None and hasattr(res, 'F') else []
+        all_fronts['NSGA-II'] = nsga2_front
 
-        # 3) Run brute force (only for small problem instances)
-        if len(prices) * num_providers <= 20:  # Limit for brute force
-            bf_front = find_best_solution(
-                prices, support_costs, daily_orders, n_days, num_providers
-            )
-            if isinstance(bf_front, tuple):
-                bf_front = [bf_front]
-        else:
-            print(f"Problem too large for brute force with {num_providers} providers!")
-            bf_front = []
-
-        # Calculate MSE to brute force (if available)
-        mopso_mse = calculate_mse(mopso_front, bf_front) if bf_front else float('inf')
-        nsga2_mse = calculate_mse(nsga2_front, bf_front) if bf_front else float('inf')
-
-        # Find maximum profits for each algorithm
-        mopso_max_it = max([p[0] for p in mopso_front]) if mopso_front else 0
-        mopso_max_prov = max([p[1] for p in mopso_front]) if mopso_front else 0
-
+        # NSGA-II results
         nsga2_max_it = max([p[0] for p in nsga2_front]) if nsga2_front else 0
         nsga2_max_prov = max([p[1] for p in nsga2_front]) if nsga2_front else 0
-
-        bf_max_it = max([p[0] for p in bf_front]) if bf_front else 0
-        bf_max_prov = max([p[1] for p in bf_front]) if bf_front else 0
-
-        # Record results
-        results['num_providers'].append(num_providers)
-        results['algorithm'].append('MOPSO')
-        results['max_it_profit'].append(mopso_max_it)
-        results['max_provider_profit'].append(mopso_max_prov)
-        results['mse_to_brute_force'].append(mopso_mse)
-        results['pareto_front_size'].append(len(mopso_front))
+        nsga2_mse = calculate_mse(nsga2_front, bf_front) if bf_front else float('inf')
 
         results['num_providers'].append(num_providers)
         results['algorithm'].append('NSGA-II')
@@ -130,30 +220,36 @@ def compare_algorithms_extended(
         results['max_provider_profit'].append(nsga2_max_prov)
         results['mse_to_brute_force'].append(nsga2_mse)
         results['pareto_front_size'].append(len(nsga2_front))
+        results['seed_used'].append(nsga2_seed)
+        results['runtime_seconds'].append(nsga2_runtime)
 
-        if bf_front:
-            results['num_providers'].append(num_providers)
-            results['algorithm'].append('Brute Force')
-            results['max_it_profit'].append(bf_max_it)
-            results['max_provider_profit'].append(bf_max_prov)
-            results['mse_to_brute_force'].append(0.0)  # MSE to itself is 0
-            results['pareto_front_size'].append(len(bf_front))
+        print(f"[NSGA-II] Results:")
+        print(f"  - Max IT profit: {nsga2_max_it:.4f}")
+        print(f"  - Max Provider profit: {nsga2_max_prov:.4f}")
+        print(f"  - MSE to brute force: {nsga2_mse:.4f}")
+        print(f"  - Pareto front size: {len(nsga2_front)}")
+        print(f"  - Runtime: {nsga2_runtime:.2f} seconds")
+
+        # Save detailed Pareto front points
+        save_pareto_front_details(
+            all_fronts,
+            f"pareto_front_details_{num_providers}_providers.csv"
+        )
 
         # Plot individual comparison if requested
         if plot_individual:
             fig, ax = plt.subplots(figsize=(10, 6))
 
-            if mopso_front:
-                xs, ys = zip(*mopso_front)
-                ax.scatter(xs, ys, label="MOPSO", c='C0', marker='o', alpha=0.7)
-
-            if nsga2_front:
-                xs, ys = zip(*nsga2_front)
-                ax.scatter(xs, ys, label="NSGA-II", c='C1', marker='s', alpha=0.7)
-
-            if bf_front:
-                xs, ys = zip(*bf_front)
-                ax.scatter(xs, ys, label="Brute Force", c='k', marker='X', s=100)
+            # Plot fronts
+            for algorithm, front in all_fronts.items():
+                if front:
+                    xs, ys = zip(*front)
+                    marker = 'o' if algorithm == 'MOPSO' else 's' if algorithm == 'NSGA-II' else 'X'
+                    size = 100 if algorithm == 'Brute Force' else 50
+                    color = 'C0' if algorithm == 'MOPSO' else 'C1' if algorithm == 'NSGA-II' else 'k'
+                    ax.scatter(xs, ys,
+                               label=f"{algorithm} (seed={results['seed_used'][-2 if algorithm == 'MOPSO' else -1 if algorithm == 'NSGA-II' else -3]})",
+                               c=color, marker=marker, s=size, alpha=0.7)
 
             ax.set_xlabel("IT-company profit")
             ax.set_ylabel("Provider profit")
@@ -165,6 +261,9 @@ def compare_algorithms_extended(
 
     # Create DataFrame from results
     df = pd.DataFrame(results)
+
+    # Save complete results
+    df.to_csv(f"comparison_results_{'different_seeds' if use_different_seeds else 'same_seed'}.csv", index=False)
 
     # Plot summary results
     fig, axs = plt.subplots(2, 2, figsize=(15, 10))
@@ -202,31 +301,11 @@ def compare_algorithms_extended(
     fig.tight_layout()
 
     # Add a title to the whole figure
-    fig.suptitle('Algorithm Comparison across Different Numbers of Providers', fontsize=16)
+    title = 'Algorithm Comparison with Different Seeds' if use_different_seeds else 'Algorithm Comparison with Same Seed'
+    fig.suptitle(title, fontsize=16)
     fig.subplots_adjust(top=0.92)
 
+    # Save figure
+    fig.savefig(f"algorithm_comparison_{'different_seeds' if use_different_seeds else 'same_seed'}.png")
+
     return fig, df
-
-
-# Example usage (to be called from main.py)
-def run_extended_comparison(calc_req, provider_range=[2, 3, 4, 5]):
-    fig, results_df = compare_algorithms_extended(
-        prices=calc_req.price,
-        support_costs=calc_req.support_cost,
-        daily_orders=calc_req.daily_orders,
-        n_days=calc_req.n_days,
-        provider_range=provider_range,
-        nsga2_pop=200,
-        nsga2_gen=300,
-        mopso_particles=500,
-        mopso_iter=20
-    )
-
-    # Save results
-    fig.savefig("algorithm_comparison_summary.png")
-    results_df.to_csv("comparison_results.csv", index=False)
-
-    # Display the results
-    plt.show()
-
-    return results_df
