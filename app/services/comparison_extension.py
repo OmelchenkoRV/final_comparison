@@ -3,10 +3,12 @@ import numpy as np
 from typing import List, Tuple, Dict, Any
 import pandas as pd
 import time
-import os  # Add this import
+import os
 from app.services.mopso import MOPSO
-from app.services.bruteforce_optimized import find_best_solution
+from app.services.bruteforce_avx512_wrapper import find_best_solution_avx512 as find_best_solution
+from app.services.performance_analysis import create_performance_visualizations, run_performance_comparison
 from app.services.pymoo_nsga2 import run_nsga2
+from app.services.clustering_optimizer import run_clustering_optimizer
 
 # Create output directory
 output_dir = os.path.join(os.getcwd(), "output")
@@ -61,7 +63,7 @@ def compare_algorithms_enhanced(
         support_costs: List[float],
         daily_orders: List[List[float]],
         n_days: int,
-        provider_range: List[int] = [3, 4, 5, 6, 7],
+        provider_range: List[int] = None,
         nsga2_pop: int = 200,
         nsga2_gen: int = 300,
         mopso_particles: int = 500,
@@ -70,6 +72,8 @@ def compare_algorithms_enhanced(
         use_different_seeds: bool = True,
         log_progress: bool = True
 ) -> Tuple[plt.Figure, Dict]:
+    if provider_range is None:
+        provider_range: List[int] = [2, 3, 4, 5, 6]
     """
     Enhanced version that:
     1. Uses different random seeds for each algorithm
@@ -241,6 +245,101 @@ def compare_algorithms_enhanced(
         print(f"  - MSE to brute force: {nsga2_mse:.4f}")
         print(f"  - Pareto front size: {len(nsga2_front)}")
         print(f"  - Runtime: {nsga2_runtime:.2f} seconds")
+        # 4) Run Clustering Optimizer
+        clustering_seed = 42 if not use_different_seeds else 12345
+
+        print(f"\n[Clustering] Starting optimization with seed {clustering_seed}...")
+        clustering_start_time = time.time()
+
+        # Run clustering optimization with different parameter sets for diversity
+        clustering_fronts = []
+
+        # Try different clustering parameters
+        parameter_sets = [
+            {'eps': 0.3, 'min_samples': 1},
+            {'eps': 0.5, 'min_samples': 1},
+            {'eps': 0.8, 'min_samples': 1},
+        ]
+
+        for params in parameter_sets:
+            np.random.seed(clustering_seed)
+
+            front = run_clustering_optimizer(
+                price=prices,
+                support_cost=support_costs,
+                daily_orders=daily_orders,
+                n_days=n_days,
+                num_providers=num_providers,
+                eps=params['eps'],
+                min_samples=params['min_samples'],
+                log_progress=log_progress
+            )
+            clustering_fronts.extend(front)
+
+        # Remove duplicates and filter for Pareto front
+        clustering_front = list(set(clustering_fronts))  # Remove duplicates
+
+        clustering_runtime = time.time() - clustering_start_time
+        all_fronts['Clustering'] = clustering_front
+
+        # Clustering results
+        clustering_max_it = max([p[0] for p in clustering_front]) if clustering_front else 0
+        clustering_max_prov = max([p[1] for p in clustering_front]) if clustering_front else 0
+        clustering_mse = calculate_mse(clustering_front, bf_front) if bf_front else float('inf')
+
+        results['num_providers'].append(num_providers)
+        results['algorithm'].append('Clustering')
+        results['max_it_profit'].append(clustering_max_it)
+        results['max_provider_profit'].append(clustering_max_prov)
+        results['mse_to_brute_force'].append(clustering_mse)
+        results['pareto_front_size'].append(len(clustering_front))
+        results['seed_used'].append(clustering_seed)
+        results['runtime_seconds'].append(clustering_runtime)
+
+        print(f"[Clustering] Results:")
+        print(f"  - Max IT profit: {clustering_max_it:.4f}")
+        print(f"  - Max Provider profit: {clustering_max_prov:.4f}")
+        print(f"  - MSE to brute force: {clustering_mse:.4f}")
+        print(f"  - Pareto front size: {len(clustering_front)}")
+        print(f"  - Runtime: {clustering_runtime:.2f} seconds")
+
+        # Plot individual comparison if requested
+        if plot_individual:
+            fig, ax = plt.subplots(figsize=(12, 8))
+
+            # Plot fronts
+            for algorithm, front in all_fronts.items():
+                if front:
+                    xs, ys = zip(*front)
+                    if algorithm == 'MOPSO':
+                        marker, size, color = 'o', 60, 'blue'
+                    elif algorithm == 'NSGA-II':
+                        marker, size, color = 's', 60, 'red'
+                    elif algorithm == 'Clustering':
+                        marker, size, color = '^', 60, 'green'  # Triangle for clustering
+                    else:  # Brute Force
+                        marker, size, color = 'X', 120, 'black'
+
+                    ax.scatter(xs, ys,
+                               label=f"{algorithm} ({len(front)} solutions)",
+                               c=color, marker=marker, s=size, alpha=0.7,
+                               edgecolor='black', linewidth=0.5)
+
+            ax.set_xlabel("IT-company profit")
+            ax.set_ylabel("Provider profit")
+            ax.set_title(f"Pareto-fronts with {num_providers} providers")
+            ax.legend()
+            ax.grid(True)
+
+            # Save figure
+            output_path = os.path.join(output_dir, f"comparison_{num_providers}_providers.png")
+            try:
+                fig.savefig(output_path)
+                print(f"Successfully saved figure to {output_path}")
+            except Exception as e:
+                print(f"Error saving figure: {e}")
+
+            plt.close(fig)
 
         # Save detailed Pareto front details
         pareto_front_filename = f"pareto_front_details_{num_providers}_providers.csv"
@@ -341,3 +440,74 @@ def compare_algorithms_enhanced(
     plt.close(fig)  # Close figure to free memory
 
     return fig, df
+
+
+# app/services/comparison_extension.py (Add to the existing code)
+
+def analyze_algorithm_performance(
+        prices: List[float],
+        support_costs: List[float],
+        daily_orders: List[List[float]],
+        n_days: int,
+        provider_range: List[int] = [3, 4, 5]
+):
+    """Comprehensive performance analysis across different provider counts"""
+
+    performance_results = {}
+
+    for num_providers in provider_range:
+        print(f"\n{'=' * 50}")
+        print(f"Performance Analysis for {num_providers} providers")
+        print(f"{'=' * 50}")
+
+        # Run performance comparison
+        df = run_performance_comparison(
+            prices=prices,
+            support_costs=support_costs,
+            daily_orders=daily_orders,
+            n_days=n_days,
+            num_providers=num_providers,
+            iteration_ranges=[10, 20, 50, 100],
+            particle_sizes=[50, 100, 200],
+            num_runs=3  # Reduced for faster testing
+        )
+
+        # Create visualizations
+        final_df = create_performance_visualizations(df, num_providers)
+
+        # Save detailed results
+        final_df.to_csv(os.path.join(output_dir, f'performance_results_{num_providers}_providers.csv'), index=False)
+
+        # Generate summary statistics
+        summary = generate_performance_summary(final_df)
+        performance_results[num_providers] = summary
+
+        # Save summary
+        summary.to_csv(os.path.join(output_dir, f'performance_summary_{num_providers}_providers.csv'))
+
+    return performance_results
+
+
+def generate_performance_summary(df: pd.DataFrame) -> pd.DataFrame:
+    """Generate summary statistics for performance analysis"""
+
+    summary_data = []
+
+    for algo in df['algorithm'].unique():
+        algo_data = df[df['algorithm'] == algo]
+
+        # Overall metrics
+        summary_data.append({
+            'algorithm': algo,
+            'avg_runtime': algo_data['runtime'].mean(),
+            'avg_pareto_size': algo_data['final_pareto_size'].mean(),
+            'best_igd': algo_data['final_igd'].min() if 'final_igd' in algo_data.columns else None,
+            'best_hypervolume': algo_data[
+                'final_hypervolume'].max() if 'final_hypervolume' in algo_data.columns else None,
+            'optimal_iterations': algo_data.loc[
+                algo_data['final_igd'].idxmin(), 'iteration_count'] if 'final_igd' in algo_data.columns else None,
+            'optimal_particles': algo_data.loc[
+                algo_data['final_igd'].idxmin(), 'particle_size'] if 'final_igd' in algo_data.columns else None
+        })
+
+    return pd.DataFrame(summary_data)

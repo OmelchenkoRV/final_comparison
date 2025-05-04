@@ -2,6 +2,7 @@
 import numpy as np
 from typing import List, Tuple
 from app.services.mopso import MOPSO
+from tqdm import tqdm  # Add this import
 
 
 def find_best_solution(
@@ -50,17 +51,30 @@ def find_best_solution(
     # Store partial results and update as we go
     pareto_front = []
 
+    # Create a progress bar for batches
+    pbar = tqdm(range(num_batches), desc="Processing batches", unit="batch", ncols=100)
+
     # Process each batch
-    for batch_idx in range(num_batches):
+    for batch_idx in pbar:
         start_mask = batch_idx * batch_size
         end_mask = min(start_mask + batch_size, total)
 
-        if batch_idx % max(1, num_batches // 10) == 0 or batch_idx == num_batches - 1:
-            print(f"Processing batch {batch_idx + 1}/{num_batches} ({start_mask:,} to {end_mask:,})")
+        # Update progress bar description with current batch info
+        pbar.set_description(f"Batch {batch_idx + 1}/{num_batches}")
 
         # Process this batch
         batch_results = []
-        for mask in range(start_mask, end_mask):
+
+        # Create another progress bar for masks within each batch
+        mask_range = range(start_mask, end_mask)
+
+        # If the batch size is large, show progress for individual masks as well
+        if batch_size > 1000:
+            mask_pbar = tqdm(mask_range, desc="  Evaluating combinations", leave=False, ncols=80)
+        else:
+            mask_pbar = mask_range
+
+        for mask in mask_pbar:
             # Decode mask into binary allocation matrix - use numpy for speed
             position = np.zeros((k, m), dtype=np.float32)
 
@@ -77,6 +91,10 @@ def find_best_solution(
             except Exception as e:
                 print(f"Error evaluating mask {mask}: {e}")
                 continue
+
+        # Close the mask progress bar if it was a tqdm object
+        if hasattr(mask_pbar, 'close'):
+            mask_pbar.close()
 
         # Merge batch results with existing Pareto front
         all_points = pareto_front + batch_results
@@ -100,7 +118,12 @@ def find_best_solution(
 
         # Update Pareto front
         pareto_front = [all_points[i] for i in range(len(all_points)) if not dominated[i]]
-        # print(f"Current Pareto front size: {len(pareto_front)}")
+
+        # Update progress bar postfix with current Pareto front size
+        pbar.set_postfix_str(f"Pareto size: {len(pareto_front)}")
+
+    # Close the main progress bar
+    pbar.close()
 
     print(f"Final Pareto front has {len(pareto_front)} solutions")
     return pareto_front
