@@ -29,10 +29,10 @@ async def run_diagnostic_comparison(calc_req, provider_range, use_different_seed
         daily_orders=calc_req.daily_orders,
         n_days=calc_req.n_days,
         provider_range=provider_range,
-        nsga2_pop=200,
-        nsga2_gen=300,
+        nsga2_pop=100,
+        nsga2_gen=100,
         mopso_particles=500,
-        mopso_iter=20,
+        mopso_iter=10,
         plot_individual=True,
         use_different_seeds=use_different_seeds,
         log_progress=True
@@ -170,6 +170,8 @@ async def main():
     print(f"- {os.path.join(output_dir, 'comparison_results_different_seeds.csv')}")
     print(f"- {os.path.join(output_dir, 'pareto_front_details_*.csv')}")
     print(f"- {os.path.join(output_dir, 'algorithm_comparison_*.png')}")
+    print(f"- {os.path.join(output_dir, 'profit_scaling_*.png')}")  # New
+    print(f"- {os.path.join(output_dir, 'detailed_comparison_*.png')}")  # New
     print(f"- {os.path.join(output_dir, 'seed_comparison_summary.csv')}")
 
     return combined_df

@@ -41,9 +41,6 @@ def find_best_solution_avx512(
         support_cost_array = np.array(support_cost, dtype=np.float32)
         daily_orders_array = np.array(daily_orders, dtype=np.float32)
 
-        print(f"Running AVX-512 brute force for {k} services × {m} providers")
-        print(f"Total combinations: {1 << problem_size:,}")
-
         # Call the C extension
         result = bruteforce_avx512.brute_force_avx512(
             price_array,
