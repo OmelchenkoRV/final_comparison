@@ -3,13 +3,18 @@
 #include <Python.h>
 #include <numpy/arrayobject.h>
 #include <immintrin.h>
+#include <stdio.h>
+#include <time.h>
+#include <string.h>
 
 #ifdef _MSC_VER
 #include <malloc.h>
+#include <windows.h>
 #define aligned_alloc(alignment, size) _aligned_malloc(size, alignment)
 #define aligned_free(ptr) _aligned_free(ptr)
 #else
 #include <stdlib.h>
+#include <sys/time.h>
 #define aligned_free(ptr) free(ptr)
 #endif
 
@@ -30,6 +35,111 @@ typedef struct {
     omp_lock_t lock;
     #endif
 } SolutionArray;
+
+// Function to get current time in seconds
+double get_current_time() {
+    #ifdef _MSC_VER
+    LARGE_INTEGER frequency, counter;
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&counter);
+    return (double)counter.QuadPart / frequency.QuadPart;
+    #else
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return tv.tv_sec + tv.tv_usec * 1e-6;
+    #endif
+}
+
+// Function to format time duration
+void format_time(double seconds, char* buffer, size_t buffer_size) {
+    if (seconds < 60) {
+        snprintf(buffer, buffer_size, "%.1fs", seconds);
+    } else if (seconds < 3600) {
+        int mins = (int)(seconds / 60);
+        double secs = seconds - mins * 60;
+        snprintf(buffer, buffer_size, "%dm %.0fs", mins, secs);
+    } else {
+        int hours = (int)(seconds / 3600);
+        int mins = (int)((seconds - hours * 3600) / 60);
+        snprintf(buffer, buffer_size, "%dh %dm", hours, mins);
+    }
+}
+
+// Function to format large numbers with separators
+void format_number(size_t number, char* buffer, size_t buffer_size) {
+    char temp[32];
+    snprintf(temp, sizeof(temp), "%zu", number);
+
+    int len = strlen(temp);
+    int commas = (len - 1) / 3;
+    int total_len = len + commas;
+
+    if (total_len >= buffer_size) total_len = buffer_size - 1;
+
+    buffer[total_len] = '\0';
+
+    int src = len - 1;
+    int dst = total_len - 1;
+    int count = 0;
+
+    while (src >= 0) {
+        buffer[dst--] = temp[src--];
+        count++;
+        if (count == 3 && src >= 0) {
+            buffer[dst--] = ',';
+            count = 0;
+        }
+    }
+}
+
+// Sophisticated progress bar function
+void print_progress_bar(size_t current, size_t total, double elapsed_time) {
+    const int bar_width = 40;
+    float progress = (float)current / total;
+    int pos = (int)(bar_width * progress);
+
+    // Calculate statistics
+    double speed = current / elapsed_time;
+    double eta = progress > 0 ? (1.0 - progress) * elapsed_time / progress : 0;
+
+    // Format numbers
+    char current_str[32], total_str[32], speed_str[32];
+    format_number(current, current_str, sizeof(current_str));
+    format_number(total, total_str, sizeof(total_str));
+    format_number((size_t)speed, speed_str, sizeof(speed_str));
+
+    // Format time
+    char elapsed_str[16], eta_str[16];
+    format_time(elapsed_time, elapsed_str, sizeof(elapsed_str));
+    format_time(eta, eta_str, sizeof(eta_str));
+
+    // Print progress bar
+    printf("\r");
+
+    // Bar
+    printf("[");
+    int i;
+    for (i = 0; i < bar_width; i++) {
+        if (i < pos) printf("=");
+        else if (i == pos) printf(">");
+        else printf(" ");
+    }
+    printf("]");
+
+    // Percentage
+    printf(" %5.1f%%", progress * 100.0);
+
+    // Progress counter
+    printf(" | %s/%s", current_str, total_str);
+
+    // Speed
+    printf(" | %s it/s", speed_str);
+
+    // Time info
+    printf(" | Elapsed: %s, ETA: %s", elapsed_str, eta_str);
+
+    fflush(stdout);
+}
 
 // Function to initialize solution array
 SolutionArray* create_solution_array(size_t initial_capacity) {
@@ -186,15 +296,29 @@ static PyObject* brute_force_avx512(PyObject* self, PyObject* args) {
     // Calculate total combinations
     size_t total = 1ULL << problem_size;
 
+    // Print initial information
+    char total_str[32];
+    format_number(total, total_str, sizeof(total_str));
+    printf("Running AVX-512 brute force for %d services × %d providers\n", k, m);
+    printf("Total combinations: %s\n\n", total_str);
+
     // Create solution array
     SolutionArray* solutions = create_solution_array(1024);
+
+    // Variables for progress tracking
+    size_t progress_interval = total / 200;  // Update every 0.5%
+    if (progress_interval < 5000) progress_interval = 5000;  // At least every 5k
+    if (progress_interval > total / 10) progress_interval = total / 10;  // At most 10 updates
+
+    size_t processed = 0;
+    double start_time = get_current_time();
 
     // OpenMP parallel processing
     #ifdef _OPENMP
     #pragma omp parallel
     #endif
     {
-        float* position = aligned_alloc(64, k * m * sizeof(float));  // 64-byte aligned for AVX-512
+        float* position = aligned_alloc(64, k * m * sizeof(float));
 
         // MSVC OpenMP requires signed integer loop variable
         intptr_t mask;
@@ -215,10 +339,31 @@ static PyObject* brute_force_avx512(PyObject* self, PyObject* args) {
 
             Solution sol = {it_profit, provider_profit};
             add_solution(solutions, sol);
+
+            // Update progress (thread-safe)
+            #ifdef _OPENMP
+            #pragma omp atomic
+            #endif
+            processed++;
+
+            // Print progress periodically from master thread only
+            #ifdef _OPENMP
+            if (omp_get_thread_num() == 0 && processed % progress_interval == 0) {
+            #else
+            if (processed % progress_interval == 0) {
+            #endif
+                double elapsed = get_current_time() - start_time;
+                print_progress_bar(processed, total, elapsed);
+            }
         }
 
         aligned_free(position);
     }
+
+    // Ensure progress bar reaches 100%
+    double final_elapsed = get_current_time() - start_time;
+    print_progress_bar(total, total, final_elapsed);
+    printf("\n\n");  // Two new lines after progress bar
 
     // Filter for Pareto front
     SolutionArray* pareto = create_solution_array(solutions->size);
