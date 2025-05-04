@@ -73,12 +73,15 @@ class MOPSO:
             self.a_ig[i, 0] = self.price[i] * 0.3
             self.a_ig[i, 1] = avg_orders[i] * 0.5
         # Inter-service dependencies rho
-        self.rho = np.zeros((self.k, self.m, self.k))
+
+        self.rho = np.zeros((self.k, self.m, self.m))
         for i in range(self.k):
             for j in range(self.m):
-                for l in range(self.k):
-                    if abs(self.price[i] - self.price[l]) < np.mean(self.price) * 0.2:
-                        self.rho[i, j, l] = 0.3
+                for l in range(self.m):
+                    # We now compare services based on their prices
+                    # Only consider provider pairs for the same service
+                    if j != l:  # Only set dependencies between different providers
+                        self.rho[i, j, l] = 0.3  # Default high compatibility
 
     def initialize_particles(self) -> List[Particle]:
         """

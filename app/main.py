@@ -110,7 +110,7 @@ async def main():
     calc_req = await process_excel_file(excel_path)
 
     # Define test configurations
-    provider_range = [2, 3, 4]  # Range of providers to test
+    provider_range = [3, 4, 5, 6, 7] # Range of providers to test
 
     # 2) Run with same seed first
     print("\n============== RUNNING COMPARISON WITH SAME SEED ==============\n")

@@ -5,7 +5,7 @@ import pandas as pd
 import time
 import os  # Add this import
 from app.services.mopso import MOPSO
-from app.services.bruteforce import find_best_solution
+from app.services.bruteforce_optimized import find_best_solution
 from app.services.pymoo_nsga2 import run_nsga2
 
 # Create output directory
@@ -103,7 +103,7 @@ def compare_algorithms_enhanced(
 
         # 1) Run brute force first (if feasible) so we have ground truth
         bf_start_time = time.time()
-        if len(prices) * num_providers <= 20:  # Limit for brute force
+        if len(prices) * num_providers <= 29:  # Limit for brute force
             print(f"\n[Brute Force] Starting brute force search...")
             bf_front = find_best_solution(
                 prices, support_costs, daily_orders, n_days, num_providers
