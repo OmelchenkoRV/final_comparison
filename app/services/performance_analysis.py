@@ -9,6 +9,10 @@ from app.services.mopso import MOPSO
 from app.services.pymoo_nsga2 import run_nsga2
 from app.services.bruteforce_optimized import find_best_solution
 from tqdm import tqdm
+
+# Import configuration constants
+from app.config.constants import PROVIDER_RANGE, VELOCITY_CLIP, COGNITIVE_COEFF_MIN, COGNITIVE_COEFF_MAX
+
 output_dir = os.path.join(os.getcwd(), "output")
 os.makedirs(output_dir, exist_ok=True)
 
@@ -60,14 +64,19 @@ def run_performance_comparison(
         particle_sizes: List[int] = None,
         num_runs: int = 10
 ):
-    if iteration_ranges is None:
-        iteration_ranges = [5, 10, 20, 50, 100, 200]
-
-    if particle_sizes is None:
-        particle_sizes = [10, 50, 100, 200, 500]
     """Compare algorithm performance with different parameters"""
 
+    # Use default values if not provided
+    if iteration_ranges is None:
+        iteration_ranges = [5, 10, 20, 50, 100, 200]
+    if particle_sizes is None:
+        particle_sizes = [10, 50, 100, 200, 500]
+
     print(f"Starting performance comparison for {num_providers} providers")
+    print(f"Configuration from app.config.constants:")
+    print(f"- Using provider range: {PROVIDER_RANGE}")
+    print(f"- Velocity clipping: {VELOCITY_CLIP}")
+    print(f"- Cognitive coefficients: [{COGNITIVE_COEFF_MIN}, {COGNITIVE_COEFF_MAX}]")
 
     # Get ground truth (if feasible)
     try:
@@ -115,11 +124,32 @@ def run_performance_comparison(
                         max_iter=iterations
                     )
 
-                    # ... rest of the MOPSO optimization code ...
+                    # Run optimization
                     archive = mopso.optimize()
                     runtime = time.time() - start_time  # Calculate runtime here
 
-                    # Calculate metrics...
+                    # Calculate final metrics
+                    if archive:
+                        final_objectives = np.array(
+                            [[p.current_objectives[0], p.current_objectives[1]] for p in archive])
+                        final_hypervolume = np.prod(np.max(final_objectives, axis=0))
+                        final_igd = calculate_igd(final_objectives, true_pareto_front) if true_pareto_front else None
+                        final_pareto_size = len(archive)
+                    else:
+                        final_hypervolume = 0
+                        final_igd = float('inf')
+                        final_pareto_size = 0
+
+                    # Add to results
+                    results['algorithm'].append('MOPSO')
+                    results['iteration_count'].append(iterations)
+                    results['particle_size'].append(particles)
+                    results['run_number'].append(run)
+                    results['final_hypervolume'].append(final_hypervolume)
+                    results['final_igd'].append(final_igd)
+                    results['final_pareto_size'].append(final_pareto_size)
+                    results['runtime'].append(runtime)
+                    results['convergence_rate'].append(None)  # TODO: calculate convergence rate
 
                     # Update the progress bar
                     pbar.update(1)
@@ -151,7 +181,27 @@ def run_performance_comparison(
                     )
                     runtime = time.time() - start_time  # Calculate runtime here
 
-                    # ... rest of the NSGA-II processing ...
+                    # Extract final metrics from NSGA-II result
+                    if res is not None and hasattr(res, 'F'):
+                        nsga2_front = [(-f[0], -f[1]) for f in res.F]
+                        final_hypervolume = np.prod(np.max(res.F, axis=0))
+                        final_igd = calculate_igd(nsga2_front, true_pareto_front) if true_pareto_front else None
+                        final_pareto_size = len(nsga2_front)
+                    else:
+                        final_hypervolume = 0
+                        final_igd = float('inf')
+                        final_pareto_size = 0
+
+                    # Add to results
+                    results['algorithm'].append('NSGA-II')
+                    results['iteration_count'].append(generations)
+                    results['particle_size'].append(population)
+                    results['run_number'].append(run)
+                    results['final_hypervolume'].append(final_hypervolume)
+                    results['final_igd'].append(final_igd)
+                    results['final_pareto_size'].append(final_pareto_size)
+                    results['runtime'].append(runtime)
+                    results['convergence_rate'].append(None)  # TODO: calculate convergence rate
 
                     # Update the progress bar
                     pbar.update(1)
@@ -161,6 +211,7 @@ def run_performance_comparison(
     df = pd.DataFrame(results)
 
     return df
+
 
 def create_performance_visualizations(df: pd.DataFrame, num_providers: int):
     """Create comprehensive performance visualizations"""

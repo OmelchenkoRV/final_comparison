@@ -9,6 +9,9 @@ from app.services.mopso import MOPSO
 from app.services.bruteforce_avx512_wrapper import find_best_solution_avx512 as find_best_solution
 from app.services.pymoo_nsga2 import run_nsga2
 
+# Import provider range from config
+from app.config.constants import PROVIDER_RANGE, DEFAULT_PROVIDER_RANGE
+
 # Create output directory
 output_dir = os.path.join(os.getcwd(), "output")
 os.makedirs(output_dir, exist_ok=True)
@@ -256,8 +259,10 @@ def compare_algorithms_enhanced(
         use_different_seeds: bool = True,
         log_progress: bool = True
 ) -> Tuple[plt.Figure, Dict]:
+    # If provider_range not specified, use the configuration default
     if provider_range is None:
-        provider_range: List[int] = [2, 3, 4, 5, 6]
+        provider_range = PROVIDER_RANGE
+
     """
     Enhanced version that:
     1. Uses different random seeds for each algorithm
@@ -267,6 +272,7 @@ def compare_algorithms_enhanced(
     """
     print(f"Current working directory: {os.getcwd()}")
     print(f"Output directory: {output_dir}")
+    print(f"Using provider range: {provider_range}")
 
     # Setup DataFrame to collect results
     results = {

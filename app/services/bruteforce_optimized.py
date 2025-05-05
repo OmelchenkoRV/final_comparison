@@ -11,7 +11,7 @@ def find_best_solution(
         daily_orders: List[List[float]],
         n_days: int,
         num_providers: int,
-        max_problem_size: int = 24  # Increased from 20
+        max_problem_size: int = 26
 ) -> List[Tuple[float, float]]:
     """
     Optimized brute-force Pareto front using vectorized operations.

@@ -3,14 +3,16 @@ import asyncio
 import matplotlib.pyplot as plt
 import pandas as pd
 import numpy as np
-import os  # Add this import
-# Add this near the top of app/main.py
+import os
 import matplotlib
 
 matplotlib.use('Agg')  # Use non-interactive backend
 
 # Import comparison functions
 from app.services.comparison_extension import compare_algorithms_enhanced
+
+# Import configuration constants
+from app.config.constants import PROVIDER_RANGE, EXPECTED_SERVICES_COUNT
 
 # Create output directory
 output_dir = os.path.join(os.getcwd(), "output")
@@ -109,8 +111,16 @@ async def main():
     print(f"Reading Excel file: {excel_path}")
     calc_req = await process_excel_file(excel_path)
 
-    # Define test configurations
-    provider_range = [2, 3, 4, 5, 6] # Range of providers to test
+    # Validate service count
+    actual_services = len(calc_req.price)
+    if actual_services != EXPECTED_SERVICES_COUNT:
+        print(f"WARNING: Expected {EXPECTED_SERVICES_COUNT} services but found {actual_services}")
+    else:
+        print(f"Confirmed: Found {actual_services} services as expected")
+
+    # Define test configurations using the global constant
+    provider_range = PROVIDER_RANGE
+    print(f"Using provider range from config: {provider_range}")
 
     # 2) Run with same seed first
     print("\n============== RUNNING COMPARISON WITH SAME SEED ==============\n")
@@ -170,8 +180,8 @@ async def main():
     print(f"- {os.path.join(output_dir, 'comparison_results_different_seeds.csv')}")
     print(f"- {os.path.join(output_dir, 'pareto_front_details_*.csv')}")
     print(f"- {os.path.join(output_dir, 'algorithm_comparison_*.png')}")
-    print(f"- {os.path.join(output_dir, 'profit_scaling_*.png')}")  # New
-    print(f"- {os.path.join(output_dir, 'detailed_comparison_*.png')}")  # New
+    print(f"- {os.path.join(output_dir, 'profit_scaling_*.png')}")
+    print(f"- {os.path.join(output_dir, 'detailed_comparison_*.png')}")
     print(f"- {os.path.join(output_dir, 'seed_comparison_summary.csv')}")
 
     return combined_df

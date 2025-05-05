@@ -20,7 +20,7 @@ def find_best_solution_avx512(
         daily_orders: List[List[float]],
         n_days: int,
         num_providers: int,
-        max_problem_size: int = 26  # Increased due to better performance
+        max_problem_size: int = 29  # Increased from 26 due to better performance
 ) -> List[Tuple[float, float]]:
     """
     High-performance brute-force using AVX-512 instructions if available.

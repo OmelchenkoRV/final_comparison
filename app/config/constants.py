@@ -1,3 +1,4 @@
+# app/config/constants.py
 from typing import Tuple
 
 """
@@ -40,3 +41,10 @@ FIG_SIZE = (10, 6)           # default figure size
 DEFAULT_NUM_PROVIDERS = 3
 DEFAULT_NUM_PARTICLES = NUM_PARTICLES
 DEFAULT_MAX_ITER = MAX_ITER
+
+# === Provider range configuration ===
+PROVIDER_RANGE = [2, 3, 4, 5, 6, 7]  # Range of providers to test (added 7 for requested test case)
+DEFAULT_PROVIDER_RANGE = PROVIDER_RANGE  # For backward compatibility
+
+# === Test configuration ===
+EXPECTED_SERVICES_COUNT = 4  # Expected number of services in test data
