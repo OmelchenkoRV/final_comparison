@@ -1,11 +1,13 @@
-import pandas as pd
 import io
-from fastapi import HTTPException, UploadFile
-from app.models.models import CalculationRequest
+
 # at the top of app/utils.py
 import os
-import io
-from fastapi import UploadFile, HTTPException
+
+import pandas as pd
+from fastapi import HTTPException, UploadFile
+
+from app.models.models import CalculationRequest
+
 
 async def process_excel_file(file: UploadFile | str) -> CalculationRequest:
     """
@@ -38,8 +40,7 @@ async def process_excel_file(file: UploadFile | str) -> CalculationRequest:
             # Validate required columns
             if "Price" not in df.columns or "Support Cost" not in df.columns:
                 raise HTTPException(
-                    status_code=400,
-                    detail=f"Excel file must contain 'Price' and 'Support Cost' columns"
+                    status_code=400, detail=f"Excel file must contain 'Price' and 'Support Cost' columns"
                 )
 
             # Extract price and support_cost data
@@ -63,8 +64,7 @@ async def process_excel_file(file: UploadFile | str) -> CalculationRequest:
             # Validate required columns
             if not all(col in services_df.columns for col in ["price", "support_cost"]):
                 raise HTTPException(
-                    status_code=400,
-                    detail="Services sheet must contain 'price' and 'support_cost' columns"
+                    status_code=400, detail="Services sheet must contain 'price' and 'support_cost' columns"
                 )
 
             # Extract price and support_cost data
@@ -79,20 +79,16 @@ async def process_excel_file(file: UploadFile | str) -> CalculationRequest:
             orders_df = excel_data["Orders"]
             if orders_df.shape[1] < len(price_data):
                 raise HTTPException(
-                    status_code=400,
-                    detail=f"Orders sheet must contain at least {len(price_data)} columns for services"
+                    status_code=400, detail=f"Orders sheet must contain at least {len(price_data)} columns for services"
                 )
 
             # Convert orders data to the required format
-            daily_orders_data = orders_df.iloc[:, :len(price_data)].values.tolist()
+            daily_orders_data = orders_df.iloc[:, : len(price_data)].values.tolist()
             n_days = len(daily_orders_data)
 
         # Create and return the calculation request
         return CalculationRequest(
-            price=price_data,
-            support_cost=support_cost_data,
-            daily_orders=daily_orders_data,
-            n_days=n_days
+            price=price_data, support_cost=support_cost_data, daily_orders=daily_orders_data, n_days=n_days
         )
 
     except Exception as e:

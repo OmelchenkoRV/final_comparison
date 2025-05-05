@@ -1,11 +1,12 @@
 # app/services/compare.py
 
-import matplotlib.pyplot as plt
 from typing import List, Tuple, Union
 
+import matplotlib.pyplot as plt
+
+from app.services.bruteforce import find_best_solution  # your brute‑force routine
 from app.services.mopso import MOPSO
 from app.services.pymoo_nsga2 import run_nsga2
-from app.services.bruteforce import find_best_solution  # your brute‑force routine
 
 
 def compare_algorithms(
@@ -30,12 +31,10 @@ def compare_algorithms(
         n_days=n_days,
         num_providers=num_providers,
         num_particles=500,
-        max_iter=20
+        max_iter=20,
     )
     archive = mopso.optimize()
-    mopso_front: List[Tuple[float, float]] = [
-        (p.current_objectives[0], p.current_objectives[1]) for p in archive
-    ]
+    mopso_front: List[Tuple[float, float]] = [(p.current_objectives[0], p.current_objectives[1]) for p in archive]
 
     # 2) NSGA‑II via pymoo
     res = run_nsga2(
@@ -45,17 +44,13 @@ def compare_algorithms(
         n_days=n_days,
         num_providers=num_providers,
         pop_size=nsga2_pop,
-        n_gen=nsga2_gen
+        n_gen=nsga2_gen,
     )
     # pymoo returns minimization objectives, so negate them back
-    nsga2_front: List[Tuple[float, float]] = [
-        (-f[0], -f[1]) for f in res.F
-    ]
+    nsga2_front: List[Tuple[float, float]] = [(-f[0], -f[1]) for f in res.F]
 
     # 3) Brute‑force “ground truth”
-    pareto_ground_truth = find_best_solution(
-        prices, support_costs, daily_orders, n_days, num_providers
-    )
+    pareto_ground_truth = find_best_solution(prices, support_costs, daily_orders, n_days, num_providers)
     print("🔍 [compare] raw bf:", pareto_ground_truth)
     if isinstance(pareto_ground_truth, tuple):
         bf_front = [pareto_ground_truth]
@@ -66,11 +61,7 @@ def compare_algorithms(
     # 4) Plot
     fig, ax = plt.subplots(figsize=(8, 6))
 
-    def safe_scatter(
-            front: List[Tuple[float, float]],
-            label: str,
-            **scatter_kwargs
-    ):
+    def safe_scatter(front: List[Tuple[float, float]], label: str, **scatter_kwargs):
         """Plot only valid (float, float) pairs, warn and drop invalid ones."""
         if not front:
             print(f"⚠️ Warning: Pareto front for '{label}' is empty, skipping.")
@@ -81,10 +72,10 @@ def compare_algorithms(
         dropped = 0
         for pair in front:
             if (
-                    isinstance(pair, (list, tuple))
-                    and len(pair) == 2
-                    and isinstance(pair[0], (int, float))
-                    and isinstance(pair[1], (int, float))
+                isinstance(pair, (list, tuple))
+                and len(pair) == 2
+                and isinstance(pair[0], (int, float))
+                and isinstance(pair[1], (int, float))
             ):
                 valid.append(pair)
             else:
@@ -100,9 +91,9 @@ def compare_algorithms(
         xs, ys = zip(*valid)
         ax.scatter(xs, ys, label=label, **scatter_kwargs)
 
-    safe_scatter(mopso_front, label="MOPSO", c='C0', marker='o', alpha=0.7)
-    safe_scatter(nsga2_front, label="NSGA‑II", c='C1', marker='s', alpha=0.7)
-    safe_scatter(bf_front, label="Brute‑Force", c='k', marker='X', s=100)
+    safe_scatter(mopso_front, label="MOPSO", c="C0", marker="o", alpha=0.7)
+    safe_scatter(nsga2_front, label="NSGA‑II", c="C1", marker="s", alpha=0.7)
+    safe_scatter(bf_front, label="Brute‑Force", c="k", marker="X", s=100)
 
     ax.set_xlabel("IT‑company profit")
     ax.set_ylabel("Provider profit")

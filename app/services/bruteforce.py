@@ -1,16 +1,14 @@
 # app/services/bruteforce.py
 
-import numpy as np
 from typing import List, Tuple
+
+import numpy as np
+
 from app.services.mopso import MOPSO
 
 
 def find_best_solution(
-    price: List[float],
-    support_cost: List[float],
-    daily_orders: List[List[float]],
-    n_days: int,
-    num_providers: int
+    price: List[float], support_cost: List[float], daily_orders: List[List[float]], n_days: int, num_providers: int
 ) -> List[Tuple[float, float]]:
     """
     Brute-force Pareto front using the exact same objective computations as MOPSO.
@@ -32,7 +30,7 @@ def find_best_solution(
         num_providers=num_providers,
         num_particles=0,
         max_iter=0,
-        bounds=(0.0, 1.0)
+        bounds=(0.0, 1.0),
     )
 
     # Collect all objective pairs

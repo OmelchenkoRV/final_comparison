@@ -70,7 +70,7 @@ void format_time(double seconds, char* buffer, size_t buffer_size) {
 void format_number(size_t number, char* buffer, size_t buffer_size) {
     char temp[32];
     int len, commas, total_len, src, dst, count;
-    
+
     sprintf(temp, "%zu", number);
 
     len = strlen(temp);
@@ -259,15 +259,15 @@ void evaluate_objectives_avx512(
 int compare_by_it_profit(const void* a, const void* b) {
     Solution* sa = (Solution*)a;
     Solution* sb = (Solution*)b;
-    
+
     // Sort in descending order
     if (sa->it_profit > sb->it_profit) return -1;
     if (sa->it_profit < sb->it_profit) return 1;
-    
+
     // If IT profits equal, sort by provider profit descending
     if (sa->provider_profit > sb->provider_profit) return -1;
     if (sa->provider_profit < sb->provider_profit) return 1;
-    
+
     return 0;
 }
 
@@ -277,16 +277,16 @@ SolutionArray* kung_filter_2d(Solution* solutions, size_t size) {
     SolutionArray* pareto;
     float max_provider_profit;
     size_t i;
-    
+
     if (size == 0) return create_solution_array(0);
-    
+
     // Sort solutions by first objective (IT profit) in descending order
     qsort(solutions, size, sizeof(Solution), compare_by_it_profit);
-    
+
     // The Pareto filter in sorted order
     pareto = create_solution_array(1024);
     max_provider_profit = -INFINITY;
-    
+
     for (i = 0; i < size; i++) {
         // Since IT profits are sorted in descending order, we only need to check
         // if provider profit is better than all previous non-dominated solutions
@@ -295,7 +295,7 @@ SolutionArray* kung_filter_2d(Solution* solutions, size_t size) {
             max_provider_profit = solutions[i].provider_profit;
         }
     }
-    
+
     return pareto;
 }
 
@@ -328,34 +328,34 @@ SolutionArray* progressive_pareto_filter(
     Solution* merged_solutions;
     SolutionArray* merged_pareto;
     double final_elapsed;
-    
+
     pareto = create_solution_array(1024);
-    
+
     // Process in smaller batches to avoid memory issues
     last_progress_time = get_current_time();
     start_time = last_progress_time;
     progress_interval = total / 200;  // Update every 0.5%
     if (progress_interval < 5000) progress_interval = 5000;
     if (progress_interval > total / 10) progress_interval = total / 10;
-    
+
     for (batch_start = 0; batch_start < total; batch_start += batch_size) {
         batch_end = (batch_start + batch_size < total) ? batch_start + batch_size : total;
         current_batch_size = batch_end - batch_start;
-        
+
         batch_solutions = malloc(current_batch_size * sizeof(Solution));
         if (!batch_solutions) {
             fprintf(stderr, "Memory allocation failed!\n");
             exit(1);
         }
-        
+
         batch_idx = 0;
-        
+
         #ifdef _OPENMP
         #pragma omp parallel private(position, mask_idx, idx, it_profit, provider_profit, sol, current_time, elapsed)
         #endif
         {
             position = aligned_alloc(64, k * m * sizeof(float));
-            
+
             #ifdef _OPENMP
             #pragma omp for
             #endif
@@ -365,22 +365,22 @@ SolutionArray* progressive_pareto_filter(
                 for (idx = 0; idx < k * m; idx++) {
                     position[idx] = ((size_t)mask_idx >> idx) & 1 ? 1.0f : 0.0f;
                 }
-                
+
                 // Evaluate objectives
                 evaluate_objectives_avx512(position, avg_orders, price, discount_rates,
                                          p_matrix, s_matrix, k, m, &it_profit, &provider_profit);
-                
+
                 // Store in batch array
                 sol.it_profit = it_profit;
                 sol.provider_profit = provider_profit;
-                
+
                 #ifdef _OPENMP
                 #pragma omp critical
                 #endif
                 {
                     batch_solutions[batch_idx++] = sol;
                 }
-                
+
                 // Update progress periodically from master thread
                 #ifdef _OPENMP
                 if (omp_get_thread_num() == 0 && mask_idx % progress_interval == 0) {
@@ -395,13 +395,13 @@ SolutionArray* progressive_pareto_filter(
                     }
                 }
             }
-            
+
             aligned_free(position);
         }
-        
+
         // Filter this batch using Kung's algorithm
         batch_pareto = kung_filter_2d(batch_solutions, current_batch_size);
-        
+
         // Merge with global Pareto front
         if (pareto->size == 0) {
             // First batch, just copy
@@ -412,33 +412,33 @@ SolutionArray* progressive_pareto_filter(
             // Merge two Pareto fronts
             total_size = pareto->size + batch_pareto->size;
             merged_solutions = malloc(total_size * sizeof(Solution));
-            
+
             // Copy both arrays
             memcpy(merged_solutions, pareto->solutions, pareto->size * sizeof(Solution));
             memcpy(merged_solutions + pareto->size, batch_pareto->solutions, batch_pareto->size * sizeof(Solution));
-            
+
             // Filter merged array
             merged_pareto = kung_filter_2d(merged_solutions, total_size);
-            
+
             // Replace old pareto with merged result
             free(pareto->solutions);
             free(pareto);
             pareto = merged_pareto;
-            
+
             // Clean up
             free(merged_solutions);
             free(batch_pareto->solutions);
             free(batch_pareto);
         }
-        
+
         free(batch_solutions);
     }
-    
+
     // Ensure progress bar reaches 100%
     final_elapsed = get_current_time() - start_time;
     print_progress_bar(total, total, final_elapsed);
     printf("\n\n");  // Two new lines after progress bar
-    
+
     return pareto;
 }
 

@@ -1,9 +1,13 @@
-from app.config.constants import *
-import numpy as np
 import copy
 from typing import List, Optional, Tuple
-from app.models.particle import Particle
+
+import numpy as np
+
 from app.config import constants
+from app.config.constants import *
+from app.models.particle import Particle
+
+
 class MOPSO:
     def __init__(
         self,
@@ -11,10 +15,10 @@ class MOPSO:
         support_cost: List[float],
         daily_orders: List[List[float]],
         n_days: int,
-        num_providers:  DEFAULT_NUM_PROVIDERS,
+        num_providers: DEFAULT_NUM_PROVIDERS,
         num_particles: NUM_PARTICLES,
         max_iter: MAX_ITER,
-        bounds: Tuple[float,float]= BOUNDS
+        bounds: Tuple[float, float] = BOUNDS,
     ):
         # Problem data
         self.price = np.array(price)
@@ -93,9 +97,7 @@ class MOPSO:
             p = Particle(self.k, self.m, self.bounds)
             p.position = np.random.uniform(self.bounds[0], self.bounds[1], (self.k, self.m))
             p.velocity = np.clip(
-                np.random.uniform(-VELOCITY_CLIP, VELOCITY_CLIP, (self.k, self.m)),
-                -VELOCITY_CLIP,
-                VELOCITY_CLIP
+                np.random.uniform(-VELOCITY_CLIP, VELOCITY_CLIP, (self.k, self.m)), -VELOCITY_CLIP, VELOCITY_CLIP
             )
             # initial evaluate...
             p.current_objectives = self.evaluate_objectives(p.position)
@@ -117,95 +119,106 @@ class MOPSO:
                     it_profit += discounted * self.d[i, j] / np.sum(self.d)
                     rev = self.p[i, j] * (1 - self.r[i, j]) * avg_orders[i]
                     cost = self.s[i, j] * avg_orders[i] * 0.7
-                    prov_profit += (rev - cost)
+                    prov_profit += rev - cost
         return [max(1.0, it_profit), max(1.0, prov_profit)]
-
 
     def check_constraints(self, position: np.ndarray) -> bool:
         # Resource
         for l in range(len(self.T)):
-            if np.sum(self.beta[:,:,l] * position) > self.T[l]*5:
+            if np.sum(self.beta[:, :, l] * position) > self.T[l] * 5:
                 return False
         # Cost ratio
         for i in range(self.k):
             for j in range(self.m):
-                if position[i,j]>0.5 and self.p[i,j]/self.b[i,j] < self.s[i,j]*0.5:
+                if position[i, j] > 0.5 and self.p[i, j] / self.b[i, j] < self.s[i, j] * 0.5:
                     return False
         # Dependency
         for i in range(self.k):
             for j in range(self.m):
                 for g in range(self.a_ig.shape[1]):
-                    if position[i,j]>0.5 and self.a_ijg[i,j,g] > self.a_ig[i,g]*3:
+                    if position[i, j] > 0.5 and self.a_ijg[i, j, g] > self.a_ig[i, g] * 3:
                         return False
         # Inter-service
         for i in range(self.k):
             for j in range(self.m):
                 for l in range(self.m):
-                    if j!=l and position[i,j]>0.5 and position[i,l]>0.5 and self.rho[i,j,l]<0.05:
+                    if j != l and position[i, j] > 0.5 and position[i, l] > 0.5 and self.rho[i, j, l] < 0.05:
                         return False
         return True
 
     def repair_solution(self, position: np.ndarray) -> np.ndarray:
-
         return np.clip(position, self.bounds[0], self.bounds[1])
-
 
     def dominates(self, o1: List[float], o2: List[float]) -> bool:
         better = False
-        for a,b in zip(o1,o2):
-            if a<b: return False
-            if a>b: better=True
+        for a, b in zip(o1, o2):
+            if a < b:
+                return False
+            if a > b:
+                better = True
         return better
 
     def non_dominated_sort(self, pop: List[Particle]) -> List[List[int]]:
-        fronts, dom_count, dom_by = [[]], [0]*len(pop), [[] for _ in pop]
+        fronts, dom_count, dom_by = [[]], [0] * len(pop), [[] for _ in pop]
         for i in range(len(pop)):
             for j in range(len(pop)):
-                if i==j: continue
-                if self.dominates(pop[i].current_objectives, pop[j].current_objectives): dom_by[i].append(j)
-                elif self.dominates(pop[j].current_objectives, pop[i].current_objectives): dom_count[i]+=1
-            if dom_count[i]==0: fronts[0].append(i)
-        i=0
+                if i == j:
+                    continue
+                if self.dominates(pop[i].current_objectives, pop[j].current_objectives):
+                    dom_by[i].append(j)
+                elif self.dominates(pop[j].current_objectives, pop[i].current_objectives):
+                    dom_count[i] += 1
+            if dom_count[i] == 0:
+                fronts[0].append(i)
+        i = 0
         while fronts[i]:
-            nxt=[]
+            nxt = []
             for idx in fronts[i]:
                 for j in dom_by[idx]:
-                    dom_count[j]-=1
-                    if dom_count[j]==0:
-                        pop[j].rank=i+1; nxt.append(j)
-            i+=1; fronts.append(nxt)
+                    dom_count[j] -= 1
+                    if dom_count[j] == 0:
+                        pop[j].rank = i + 1
+                        nxt.append(j)
+            i += 1
+            fronts.append(nxt)
         return fronts[:-1]
 
     def calculate_crowding_distance(self, pop: List[Particle], front: List[int]) -> None:
-        if len(front)<=2:
-            for i in front: pop[i].crowding_distance=float('inf')
+        if len(front) <= 2:
+            for i in front:
+                pop[i].crowding_distance = float("inf")
             return
-        for i in front: pop[i].crowding_distance=0
+        for i in front:
+            pop[i].crowding_distance = 0
         for obj in range(2):
             front.sort(key=lambda i: pop[i].current_objectives[obj])
-            pop[front[0]].crowding_distance=pop[front[-1]].crowding_distance=float('inf')
-            diff = pop[front[-1]].current_objectives[obj]-pop[front[0]].current_objectives[obj]
-            if diff==0: continue
-            for k in range(1,len(front)-1):
-                idx=front[k]
-                prev=pop[front[k-1]].current_objectives[obj]
-                nxt=pop[front[k+1]].current_objectives[obj]
-                pop[idx].crowding_distance += (nxt-prev)/diff
+            pop[front[0]].crowding_distance = pop[front[-1]].crowding_distance = float("inf")
+            diff = pop[front[-1]].current_objectives[obj] - pop[front[0]].current_objectives[obj]
+            if diff == 0:
+                continue
+            for k in range(1, len(front) - 1):
+                idx = front[k]
+                prev = pop[front[k - 1]].current_objectives[obj]
+                nxt = pop[front[k + 1]].current_objectives[obj]
+                pop[idx].crowding_distance += (nxt - prev) / diff
 
     def select_leader(self) -> np.ndarray:
         if not self.archive:
             return self.particles[np.random.randint(len(self.particles))].position
-        i1,i2 = np.random.randint(len(self.archive),size=2)
-        a1,a2 = self.archive[i1], self.archive[i2]
-        if a1.rank<a2.rank: return a1.position
-        if a2.rank<a1.rank: return a2.position
-        return a1.position if a1.crowding_distance>a2.crowding_distance else a2.position
+        i1, i2 = np.random.randint(len(self.archive), size=2)
+        a1, a2 = self.archive[i1], self.archive[i2]
+        if a1.rank < a2.rank:
+            return a1.position
+        if a2.rank < a1.rank:
+            return a2.position
+        return a1.position if a1.crowding_distance > a2.crowding_distance else a2.position
 
     def update_archive(self) -> None:
         combined = self.archive + self.particles
         fronts = self.non_dominated_sort(combined)
         self.archive = [copy.deepcopy(combined[i]) for i in fronts[0]] if fronts else []
-        if fronts: self.calculate_crowding_distance(combined,fronts[0])
+        if fronts:
+            self.calculate_crowding_distance(combined, fronts[0])
 
     def optimize(self) -> List[Particle]:
         # initial repair + eval
@@ -216,14 +229,16 @@ class MOPSO:
         self.update_archive()
 
         for it in range(self.max_iter):
-            w  = np.random.uniform(INERTIA_WEIGHT_MIN, INERTIA_WEIGHT_MAX)
+            w = np.random.uniform(INERTIA_WEIGHT_MIN, INERTIA_WEIGHT_MAX)
             c1 = np.random.uniform(COGNITIVE_COEFF_MIN, COGNITIVE_COEFF_MAX)
             c2 = np.random.uniform(SOCIAL_COEFF_MIN, SOCIAL_COEFF_MAX)
 
             # Debug: print first particle before move
             p0 = self.particles[0]
-            print(f"\nIter {it + 1} BEFORE — pos0-norm: {np.linalg.norm(p0.position):.4f}, "
-                  f"vel0-norm: {np.linalg.norm(p0.velocity):.4f}, obj0: {p0.current_objectives}")
+            print(
+                f"\nIter {it + 1} BEFORE — pos0-norm: {np.linalg.norm(p0.position):.4f}, "
+                f"vel0-norm: {np.linalg.norm(p0.velocity):.4f}, obj0: {p0.current_objectives}"
+            )
 
             for p in self.particles:
                 leader = self.select_leader()
@@ -252,8 +267,10 @@ class MOPSO:
             self.iter_history.append(it)
 
             # Debug: print first particle after move
-            print(f"Iter {it + 1} AFTER  — pos0-norm: {np.linalg.norm(p0.position):.4f}, "
-                  f"vel0-norm: {np.linalg.norm(p0.velocity):.4f}, obj0: {p0.current_objectives}")
+            print(
+                f"Iter {it + 1} AFTER  — pos0-norm: {np.linalg.norm(p0.position):.4f}, "
+                f"vel0-norm: {np.linalg.norm(p0.velocity):.4f}, obj0: {p0.current_objectives}"
+            )
 
             # your existing best‐of‐archive print...
             its = [p.current_objectives[0] for p in self.archive]
@@ -261,16 +278,20 @@ class MOPSO:
             max_it, max_p = max(its), max(ps)
             self.best_objectives_history.append([max_it, max_p])
             print(
-                f"  Best IT profit: {max_it:.4f}, Best provider profit: {max_p:.4f}, Archive size: {len(self.archive)}")
+                f"  Best IT profit: {max_it:.4f}, Best provider profit: {max_p:.4f}, Archive size: {len(self.archive)}"
+            )
 
         return self.archive
 
     def get_best_compromise_solution(self) -> Optional[Particle]:
-        if not self.archive: return None
-        best_score=-np.inf; best=None
+        if not self.archive:
+            return None
+        best_score = -np.inf
+        best = None
         for p in self.archive:
-            score=0.5*p.current_objectives[0]+0.5*p.current_objectives[1]
-            if score>best_score: best_score, best=score, p
+            score = 0.5 * p.current_objectives[0] + 0.5 * p.current_objectives[1]
+            if score > best_score:
+                best_score, best = score, p
         return best
 
     def optimize_service_selection(self, solution):
@@ -324,8 +345,7 @@ class MOPSO:
                 continue
 
             # If we've selected enough services and all providers have assignments, we can stop
-            if (len(selected_services) >= min_services_to_select and
-                    np.all(selected_providers_count > 0)):
+            if len(selected_services) >= min_services_to_select and np.all(selected_providers_count > 0):
                 break
 
         # Ensure we have at least some selections even if profitability is low

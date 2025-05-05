@@ -1,17 +1,19 @@
 # app/services/bruteforce_optimized.py
-import numpy as np
 from typing import List, Tuple
-from app.services.mopso import MOPSO
+
+import numpy as np
 from tqdm import tqdm  # Add this import
+
+from app.services.mopso import MOPSO
 
 
 def find_best_solution(
-        price: List[float],
-        support_cost: List[float],
-        daily_orders: List[List[float]],
-        n_days: int,
-        num_providers: int,
-        max_problem_size: int = 26
+    price: List[float],
+    support_cost: List[float],
+    daily_orders: List[List[float]],
+    n_days: int,
+    num_providers: int,
+    max_problem_size: int = 26,
 ) -> List[Tuple[float, float]]:
     """
     Optimized brute-force Pareto front using vectorized operations.
@@ -37,7 +39,7 @@ def find_best_solution(
         num_providers=num_providers,
         num_particles=0,
         max_iter=0,
-        bounds=(0.0, 1.0)
+        bounds=(0.0, 1.0),
     )
 
     # Calculate total combinations and estimate memory requirements
@@ -93,7 +95,7 @@ def find_best_solution(
                 continue
 
         # Close the mask progress bar if it was a tqdm object
-        if hasattr(mask_pbar, 'close'):
+        if hasattr(mask_pbar, "close"):
             mask_pbar.close()
 
         # Merge batch results with existing Pareto front

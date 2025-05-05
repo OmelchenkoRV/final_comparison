@@ -1,8 +1,9 @@
 # app/services/bruteforce_avx512_wrapper.py
-import numpy as np
-from typing import List, Tuple
-import sys
 import os
+import sys
+from typing import List, Tuple
+
+import numpy as np
 
 # Try to import the C extension
 try:
@@ -15,12 +16,12 @@ except ImportError:
 
 
 def find_best_solution_avx512(
-        price: List[float],
-        support_cost: List[float],
-        daily_orders: List[List[float]],
-        n_days: int,
-        num_providers: int,
-        max_problem_size: int = 29  # Increased from 26 due to better performance
+    price: List[float],
+    support_cost: List[float],
+    daily_orders: List[List[float]],
+    n_days: int,
+    num_providers: int,
+    max_problem_size: int = 29,  # Increased from 26 due to better performance
 ) -> List[Tuple[float, float]]:
     """
     High-performance brute-force using AVX-512 instructions if available.
@@ -43,11 +44,7 @@ def find_best_solution_avx512(
 
         # Call the C extension
         result = bruteforce_avx512.brute_force_avx512(
-            price_array,
-            support_cost_array,
-            daily_orders_array,
-            n_days,
-            num_providers
+            price_array, support_cost_array, daily_orders_array, n_days, num_providers
         )
 
         print(f"Found {len(result)} Pareto optimal solutions")
@@ -55,4 +52,5 @@ def find_best_solution_avx512(
     else:
         # Fall back to the standard brute force
         from app.services.bruteforce_optimized import find_best_solution
+
         return find_best_solution(price, support_cost, daily_orders, n_days, num_providers)

@@ -1,13 +1,15 @@
+import time
+
 import numpy as np
-from pymoo.core.problem import Problem
 from pymoo.algorithms.moo.nsga2 import NSGA2
-from pymoo.optimize import minimize
-from pymoo.operators.sampling.rnd import BinaryRandomSampling
+from pymoo.core.problem import Problem
+from pymoo.core.repair import Repair
 from pymoo.operators.crossover.pntx import PointCrossover
 from pymoo.operators.mutation.bitflip import BitflipMutation
-from pymoo.core.repair import Repair
+from pymoo.operators.sampling.rnd import BinaryRandomSampling
+from pymoo.optimize import minimize
+
 from app.services.mopso import MOPSO
-import time
 
 
 class ServicePackageRepair(Repair):
@@ -58,15 +60,15 @@ class ServicePackageRepair(Repair):
 
 
 def run_nsga2(
-        price: list[float],
-        support_cost: list[float],
-        daily_orders: list[list[float]],
-        n_days: int,
-        num_providers: int = 3,
-        pop_size: int = 200,
-        n_gen: int = 300,
-        seed: int = 42,
-        log_progress: bool = True
+    price: list[float],
+    support_cost: list[float],
+    daily_orders: list[list[float]],
+    n_days: int,
+    num_providers: int = 3,
+    pop_size: int = 200,
+    n_gen: int = 300,
+    seed: int = 42,
+    log_progress: bool = True,
 ):
     """
     Enhanced NSGA-II implementation with progress logging and ensuring independent evolution.
@@ -106,7 +108,7 @@ def run_nsga2(
         num_providers=num_providers,
         num_particles=0,  # No particles needed
         max_iter=0,  # No iterations needed
-        bounds=(0.0, 1.0)
+        bounds=(0.0, 1.0),
     )
 
     # Extract dimensions
@@ -126,11 +128,7 @@ def run_nsga2(
             self.mopso = mopso
 
             # Binary problem
-            super().__init__(
-                n_var=k * m,
-                n_obj=2,
-                type_var=np.bool_
-            )
+            super().__init__(n_var=k * m, n_obj=2, type_var=np.bool_)
 
         def _evaluate(self, X, out, *args, **kwargs):
             n = X.shape[0]
@@ -204,7 +202,7 @@ def run_nsga2(
         crossover=crossover,
         mutation=mutation,
         repair=repair,
-        eliminate_duplicates=True
+        eliminate_duplicates=True,
     )
 
     class ProgressCallback:
@@ -219,7 +217,8 @@ def run_nsga2(
 
             if log_progress and generation % 10 == 0:  # Log every 10 generations
                 print(
-                    f"[NSGA-II] Generation {generation}/{n_gen} (elapsed: {elapsed:.2f}s, total: {total_elapsed:.2f}s)")
+                    f"[NSGA-II] Generation {generation}/{n_gen} (elapsed: {elapsed:.2f}s, total: {total_elapsed:.2f}s)"
+                )
 
                 # Get current non-dominated front
                 front = algorithm.pop.get("F")
@@ -241,14 +240,7 @@ def run_nsga2(
         if log_progress:
             print(f"[NSGA-II] Starting optimization...")
 
-        res = minimize(
-            problem,
-            algorithm,
-            ('n_gen', n_gen),
-            seed=seed,
-            verbose=log_progress,
-            callback=callback
-        )
+        res = minimize(problem, algorithm, ("n_gen", n_gen), seed=seed, verbose=log_progress, callback=callback)
 
         if res.F is not None and len(res.F) > 0:
             unique_F = np.unique(res.F, axis=0)
@@ -272,7 +264,7 @@ def run_nsga2(
                 print(f"  → IT: {corresponding_it:.4f}, Provider: {best_prov_profit:.4f}")
 
             # Show the solution details
-            if hasattr(res, 'X') and len(res.X) > best_prov_idx:
+            if hasattr(res, "X") and len(res.X) > best_prov_idx:
                 best_solution = res.X[best_prov_idx].reshape(k, m)
 
                 if log_progress:
@@ -308,5 +300,6 @@ def run_nsga2(
     except Exception as e:
         print(f"[NSGA-II] ⚠️ Error in optimization: {str(e)}")
         import traceback
+
         traceback.print_exc()
         return None

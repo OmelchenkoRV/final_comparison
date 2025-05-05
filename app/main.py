@@ -1,18 +1,20 @@
-from app.utils import process_excel_file
 import asyncio
-import matplotlib.pyplot as plt
-import pandas as pd
-import numpy as np
 import os
-import matplotlib
 
-matplotlib.use('Agg')  # Use non-interactive backend
+import matplotlib
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+from app.utils import process_excel_file
+
+matplotlib.use("Agg")  # Use non-interactive backend
+
+# Import configuration constants
+from app.config.constants import EXPECTED_SERVICES_COUNT, PROVIDER_RANGE
 
 # Import comparison functions
 from app.services.comparison_extension import compare_algorithms_enhanced
-
-# Import configuration constants
-from app.config.constants import PROVIDER_RANGE, EXPECTED_SERVICES_COUNT
 
 # Create output directory
 output_dir = os.path.join(os.getcwd(), "output")
@@ -37,7 +39,7 @@ async def run_diagnostic_comparison(calc_req, provider_range, use_different_seed
         mopso_iter=10,
         plot_individual=True,
         use_different_seeds=use_different_seeds,
-        log_progress=True
+        log_progress=True,
     )
 
     # Save the results with proper path
@@ -51,13 +53,15 @@ async def run_diagnostic_comparison(calc_req, provider_range, use_different_seed
 
     # Print summary statistics
     print("\nResults Summary:")
-    summary = results_df.groupby(['num_providers', 'algorithm']).agg({
-        'max_it_profit': 'mean',
-        'max_provider_profit': 'mean',
-        'mse_to_brute_force': 'mean',
-        'pareto_front_size': 'mean',
-        'runtime_seconds': 'mean'
-    })
+    summary = results_df.groupby(["num_providers", "algorithm"]).agg(
+        {
+            "max_it_profit": "mean",
+            "max_provider_profit": "mean",
+            "mse_to_brute_force": "mean",
+            "pareto_front_size": "mean",
+            "runtime_seconds": "mean",
+        }
+    )
     print(summary)
 
     # Analyze pareto fronts for similarity
@@ -72,9 +76,9 @@ async def run_diagnostic_comparison(calc_req, provider_range, use_different_seed
             details_df = pd.read_csv(pareto_path)
 
             # Compare fronts
-            if 'MOPSO' in details_df['algorithm'].values and 'NSGA-II' in details_df['algorithm'].values:
-                mopso_points = details_df[details_df['algorithm'] == 'MOPSO'][['it_profit', 'provider_profit']].values
-                nsga2_points = details_df[details_df['algorithm'] == 'NSGA-II'][['it_profit', 'provider_profit']].values
+            if "MOPSO" in details_df["algorithm"].values and "NSGA-II" in details_df["algorithm"].values:
+                mopso_points = details_df[details_df["algorithm"] == "MOPSO"][["it_profit", "provider_profit"]].values
+                nsga2_points = details_df[details_df["algorithm"] == "NSGA-II"][["it_profit", "provider_profit"]].values
 
                 # Check for identical points
                 identical_count = 0
@@ -125,17 +129,13 @@ async def main():
     # 2) Run with same seed first
     print("\n============== RUNNING COMPARISON WITH SAME SEED ==============\n")
     results_same_seed_df = await run_diagnostic_comparison(
-        calc_req=calc_req,
-        provider_range=provider_range,
-        use_different_seeds=False
+        calc_req=calc_req, provider_range=provider_range, use_different_seeds=False
     )
 
     # 3) Run with different seeds
     print("\n============== RUNNING COMPARISON WITH DIFFERENT SEEDS ==============\n")
     results_diff_seeds_df = await run_diagnostic_comparison(
-        calc_req=calc_req,
-        provider_range=provider_range,
-        use_different_seeds=True
+        calc_req=calc_req, provider_range=provider_range, use_different_seeds=True
     )
 
     # 4) Compare the results
@@ -153,15 +153,15 @@ async def main():
     diff_seed_df = pd.read_csv(diff_seed_path)
 
     # Merge the dataframes
-    same_seed_df['seed_config'] = 'same_seed'
-    diff_seed_df['seed_config'] = 'diff_seed'
+    same_seed_df["seed_config"] = "same_seed"
+    diff_seed_df["seed_config"] = "diff_seed"
     combined_df = pd.concat([same_seed_df, diff_seed_df])
 
     # Create summary table
     pivot_table = combined_df.pivot_table(
-        index=['num_providers', 'algorithm'],
-        columns=['seed_config'],
-        values=['max_it_profit', 'max_provider_profit', 'mse_to_brute_force']
+        index=["num_providers", "algorithm"],
+        columns=["seed_config"],
+        values=["max_it_profit", "max_provider_profit", "mse_to_brute_force"],
     )
 
     print("Comparison between same seed and different seeds:")
@@ -185,6 +185,7 @@ async def main():
     print(f"- {os.path.join(output_dir, 'seed_comparison_summary.csv')}")
 
     return combined_df
+
 
 if __name__ == "__main__":
     asyncio.run(main())

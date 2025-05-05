@@ -7,9 +7,9 @@ Edit here to fine‑tune the behavior.
 """
 
 # === MOPSO hyperparameters ===
-NUM_PARTICLES = 50                               # swarm size
-MAX_ITER = 10                                   # iterations per optimization run
-BOUNDS: Tuple[float, float] = (0.0, 1.0)         # lower/upper bounds for position
+NUM_PARTICLES = 50  # swarm size
+MAX_ITER = 10  # iterations per optimization run
+BOUNDS: Tuple[float, float] = (0.0, 1.0)  # lower/upper bounds for position
 C1 = 2.0
 C2 = 2.0
 INERTIA_WEIGHT_MAX = 0.9
@@ -32,10 +32,10 @@ DEFAULT_DISCOUNT_UPPER = 0.1  # 10%
 RESOURCE_CONSTRAINT_MULTIPLIER = 5.0
 
 # repair heuristic: top percent of services to select when none chosen
-TOP_SELECTION_PERCENT = 0.2   # 20%
+TOP_SELECTION_PERCENT = 0.2  # 20%
 
 # === Plot settings ===
-FIG_SIZE = (10, 6)           # default figure size
+FIG_SIZE = (10, 6)  # default figure size
 
 # === Endpoint defaults ===
 DEFAULT_NUM_PROVIDERS = 3

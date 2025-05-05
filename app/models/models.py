@@ -1,11 +1,14 @@
-from typing import List, Dict, Any, Optional
+from typing import Any, Dict, List, Optional
+
 from pydantic import BaseModel
+
 
 class CalculationRequest(BaseModel):
     price: List[float]
     support_cost: List[float]
     daily_orders: List[List[float]]
     n_days: int
+
 
 class CombinedMethodResponse(BaseModel):
     service_allocation: List[Dict[str, Any]]
