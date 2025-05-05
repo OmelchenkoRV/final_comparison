@@ -4,7 +4,7 @@ import numpy as np
 from typing import List, Tuple, Dict, Any
 import pandas as pd
 import time
-import os  # Add this import
+import os
 from app.services.mopso import MOPSO
 from app.services.bruteforce_avx512_wrapper import find_best_solution_avx512 as find_best_solution
 from app.services.pymoo_nsga2 import run_nsga2
@@ -12,237 +12,20 @@ from app.services.pymoo_nsga2 import run_nsga2
 # Import provider range from config
 from app.config.constants import PROVIDER_RANGE, DEFAULT_PROVIDER_RANGE
 
-# Create output directory
-output_dir = os.path.join(os.getcwd(), "output")
-os.makedirs(output_dir, exist_ok=True)
+# Import helper functions from pareto_utils
+from app.utils.pareto_utils import (
+    calculate_mse,
+    save_pareto_front_details,
+    create_profit_scaling_plots,
+    create_detailed_comparison_plots,
+    output_dir
+)
 
 
-def calculate_mse(front1: List[Tuple[float, float]], front2: List[Tuple[float, float]]) -> float:
-    """
-    Calculate Mean Square Error between two fronts.
-    For each point in front1, find the closest point in front2 and calculate squared distance.
-    """
-    if not front1 or not front2:
-        return float('inf')
-
-    squared_errors = []
-
-    for p1 in front1:
-        # Find closest point in front2
-        min_dist = float('inf')
-        for p2 in front2:
-            dist = (p1[0] - p2[0]) ** 2 + (p1[1] - p2[1]) ** 2
-            min_dist = min(min_dist, dist)
-        squared_errors.append(min_dist)
-
-    return np.mean(squared_errors)
+# This function has been moved to app/utils/pareto_utils.py
 
 
-def save_pareto_front_details(fronts: Dict[str, List[Tuple[float, float]]], filename: str):
-    """Save detailed information about all Pareto front points to a CSV file."""
-    all_rows = []
-
-    for algorithm, front in fronts.items():
-        for i, point in enumerate(front):
-            all_rows.append({
-                'algorithm': algorithm,
-                'point_index': i,
-                'it_profit': point[0],
-                'provider_profit': point[1]
-            })
-
-    df = pd.DataFrame(all_rows)
-    output_path = os.path.join(output_dir, filename)
-    try:
-        df.to_csv(output_path, index=False)
-        print(f"Saved Pareto front details to {output_path}")
-    except Exception as e:
-        print(f"Error saving Pareto front details: {e}")
-
-
-def create_profit_scaling_plots(df: pd.DataFrame, use_different_seeds: bool = False):
-    """Create plots showing how profits scale with number of providers"""
-
-    # Determine algorithms in the data
-    algorithms = df['algorithm'].unique()
-
-    # Create a figure with 2x2 subplots
-    fig, axs = plt.subplots(2, 2, figsize=(16, 12))
-
-    # Color palette for algorithms
-    colors = {'MOPSO': 'blue', 'NSGA-II': 'red', 'Brute Force': 'green', 'Clustering': 'purple'}
-    markers = {'MOPSO': 'o', 'NSGA-II': 's', 'Brute Force': 'D', 'Clustering': '^'}
-
-    # 1. Provider Profit vs Number of Providers
-    for algo in algorithms:
-        algo_data = df[df['algorithm'] == algo].groupby('num_providers')['max_provider_profit'].mean()
-        axs[0, 0].plot(algo_data.index, algo_data.values,
-                       color=colors.get(algo, 'black'), marker=markers.get(algo, 'o'),
-                       linestyle='-', linewidth=2, markersize=8, label=algo)
-
-    axs[0, 0].set_xlabel('Number of Providers', fontsize=12)
-    axs[0, 0].set_ylabel('Provider Profit', fontsize=12)
-    axs[0, 0].set_title('Maximum Provider Profit vs Number of Providers', fontsize=14)
-    axs[0, 0].legend()
-    axs[0, 0].grid(True, alpha=0.3)
-
-    # 2. IT Company Profit vs Number of Providers
-    for algo in algorithms:
-        algo_data = df[df['algorithm'] == algo].groupby('num_providers')['max_it_profit'].mean()
-        axs[0, 1].plot(algo_data.index, algo_data.values,
-                       color=colors.get(algo, 'black'), marker=markers.get(algo, 'o'),
-                       linestyle='-', linewidth=2, markersize=8, label=algo)
-
-    axs[0, 1].set_xlabel('Number of Providers', fontsize=12)
-    axs[0, 1].set_ylabel('IT Company Profit', fontsize=12)
-    axs[0, 1].set_title('Maximum IT Company Profit vs Number of Providers', fontsize=14)
-    axs[0, 1].legend()
-    axs[0, 1].grid(True, alpha=0.3)
-
-    # 3. Total Profit vs Number of Providers
-    for algo in algorithms:
-        algo_data = df[df['algorithm'] == algo].groupby('num_providers').agg({
-            'max_it_profit': 'mean',
-            'max_provider_profit': 'mean'
-        })
-        total_profit = algo_data['max_it_profit'] + algo_data['max_provider_profit']
-        axs[1, 0].plot(algo_data.index, total_profit,
-                       color=colors.get(algo, 'black'), marker=markers.get(algo, 'o'),
-                       linestyle='-', linewidth=2, markersize=8, label=algo)
-
-    axs[1, 0].set_xlabel('Number of Providers', fontsize=12)
-    axs[1, 0].set_ylabel('Total Profit (IT + Provider)', fontsize=12)
-    axs[1, 0].set_title('Total Profit vs Number of Providers', fontsize=14)
-    axs[1, 0].legend()
-    axs[1, 0].grid(True, alpha=0.3)
-
-    # 4. Profit Efficiency (Total Profit / Runtime) vs Number of Providers
-    for algo in algorithms:
-        algo_data = df[df['algorithm'] == algo].groupby('num_providers').agg({
-            'max_it_profit': 'mean',
-            'max_provider_profit': 'mean',
-            'runtime_seconds': 'mean'
-        })
-        total_profit = algo_data['max_it_profit'] + algo_data['max_provider_profit']
-        efficiency = total_profit / algo_data['runtime_seconds']
-        axs[1, 1].plot(algo_data.index, efficiency,
-                       color=colors.get(algo, 'black'), marker=markers.get(algo, 'o'),
-                       linestyle='-', linewidth=2, markersize=8, label=algo)
-
-    axs[1, 1].set_xlabel('Number of Providers', fontsize=12)
-    axs[1, 1].set_ylabel('Profit Efficiency (Total Profit / Runtime)', fontsize=12)
-    axs[1, 1].set_title('Computational Efficiency vs Number of Providers', fontsize=14)
-    axs[1, 1].legend()
-    axs[1, 1].grid(True, alpha=0.3)
-
-    # Adjust layout
-    plt.tight_layout()
-
-    # Add overall title
-    suptitle = 'Algorithm Performance Scaling with Different Seeds' if use_different_seeds else 'Algorithm Performance Scaling with Same Seed'
-    fig.suptitle(suptitle, fontsize=16, y=1.02)
-
-    # Save the plot
-    filename = f"profit_scaling_{'different_seeds' if use_different_seeds else 'same_seed'}.png"
-    save_path = os.path.join(output_dir, filename)
-    plt.savefig(save_path, dpi=300, bbox_inches='tight')
-    plt.close()
-
-    return save_path
-
-
-def create_detailed_comparison_plots(df: pd.DataFrame, use_different_seeds: bool = False):
-    """Create detailed comparison plots with error bars and statistical analysis"""
-
-    # Create profit ratio plots
-    fig, axs = plt.subplots(2, 2, figsize=(16, 12))
-
-    algorithms = df['algorithm'].unique()
-    colors = {'MOPSO': 'blue', 'NSGA-II': 'red', 'Brute Force': 'green', 'Clustering': 'purple'}
-
-    # 1. Profit Ratio (Provider/IT) vs Number of Providers
-    for algo in algorithms:
-        algo_data = df[df['algorithm'] == algo]
-        ratio_data = algo_data.groupby('num_providers').apply(
-            lambda x: (x['max_provider_profit'] / x['max_it_profit']).mean()
-        )
-        ratio_std = algo_data.groupby('num_providers').apply(
-            lambda x: (x['max_provider_profit'] / x['max_it_profit']).std()
-        )
-
-        axs[0, 0].errorbar(ratio_data.index, ratio_data.values, yerr=ratio_std,
-                           color=colors.get(algo, 'black'), marker='o', markersize=8,
-                           linestyle='-', linewidth=2, label=algo, capsize=5)
-
-    axs[0, 0].set_xlabel('Number of Providers', fontsize=12)
-    axs[0, 0].set_ylabel('Provider Profit / IT Company Profit', fontsize=12)
-    axs[0, 0].set_title('Profit Distribution Ratio', fontsize=14)
-    axs[0, 0].legend()
-    axs[0, 0].grid(True, alpha=0.3)
-
-    # 2. Relative Performance to Brute Force (if available)
-    if 'Brute Force' in algorithms:
-        bf_total_profit = df[df['algorithm'] == 'Brute Force'].groupby('num_providers').apply(
-            lambda x: (x['max_it_profit'] + x['max_provider_profit']).mean()
-        )
-
-        for algo in algorithms:
-            if algo != 'Brute Force':
-                algo_total_profit = df[df['algorithm'] == algo].groupby('num_providers').apply(
-                    lambda x: (x['max_it_profit'] + x['max_provider_profit']).mean()
-                )
-                relative_performance = algo_total_profit / bf_total_profit * 100
-                axs[0, 1].plot(relative_performance.index, relative_performance.values,
-                               color=colors.get(algo, 'black'), marker='o', markersize=8,
-                               linestyle='-', linewidth=2, label=algo)
-
-        axs[0, 1].axhline(y=100, color='green', linestyle='--', label='Brute Force Baseline')
-        axs[0, 1].set_xlabel('Number of Providers', fontsize=12)
-        axs[0, 1].set_ylabel('Relative Total Profit (% of Brute Force)', fontsize=12)
-        axs[0, 1].set_title('Algorithm Performance vs Brute Force', fontsize=14)
-        axs[0, 1].legend()
-        axs[0, 1].grid(True, alpha=0.3)
-
-    # 3. Pareto Front Size vs Number of Providers
-    for algo in algorithms:
-        pareto_data = df[df['algorithm'] == algo].groupby('num_providers')['pareto_front_size'].mean()
-        pareto_std = df[df['algorithm'] == algo].groupby('num_providers')['pareto_front_size'].std()
-
-        axs[1, 0].errorbar(pareto_data.index, pareto_data.values, yerr=pareto_std,
-                           color=colors.get(algo, 'black'), marker='o', markersize=8,
-                           linestyle='-', linewidth=2, label=algo, capsize=5)
-
-    axs[1, 0].set_xlabel('Number of Providers', fontsize=12)
-    axs[1, 0].set_ylabel('Average Pareto Front Size', fontsize=12)
-    axs[1, 0].set_title('Pareto Front Size vs Number of Providers', fontsize=14)
-    axs[1, 0].legend()
-    axs[1, 0].grid(True, alpha=0.3)
-
-    # 4. Computational Time Scaling
-    for algo in algorithms:
-        runtime_data = df[df['algorithm'] == algo].groupby('num_providers')['runtime_seconds'].mean()
-        runtime_std = df[df['algorithm'] == algo].groupby('num_providers')['runtime_seconds'].std()
-
-        axs[1, 1].errorbar(runtime_data.index, runtime_data.values, yerr=runtime_std,
-                           color=colors.get(algo, 'black'), marker='o', markersize=8,
-                           linestyle='-', linewidth=2, label=algo, capsize=5)
-
-    axs[1, 1].set_xlabel('Number of Providers', fontsize=12)
-    axs[1, 1].set_ylabel('Runtime (seconds)', fontsize=12)
-    axs[1, 1].set_title('Computational Time Scaling', fontsize=14)
-    axs[1, 1].set_yscale('log')
-    axs[1, 1].legend()
-    axs[1, 1].grid(True, alpha=0.3)
-
-    plt.tight_layout()
-
-    # Save the detailed comparison plots
-    filename = f"detailed_comparison_{'different_seeds' if use_different_seeds else 'same_seed'}.png"
-    save_path = os.path.join(output_dir, filename)
-    plt.savefig(save_path, dpi=300, bbox_inches='tight')
-    plt.close()
-
-    return save_path
+# This function has been moved to app/utils/pareto_utils.py
 
 
 def compare_algorithms_enhanced(
