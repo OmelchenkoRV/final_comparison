@@ -1,12 +1,12 @@
 [MASTER]
 # Python version to use for features
-py-version = 3.8
+py-version = 3.12
 
 # Parallel processing for faster linting
 jobs = 0
 
 # Add files or directories to the blacklist
-ignore=CVS,venv,.git,.vscode,__pycache__
+ignore=CVS,.venv,.git,.vscode,__pycache__
 
 # Pickle collected data for later comparisons
 persistent=yes
@@ -46,12 +46,6 @@ enable=c-extension-no-member
 [REPORTS]
 # Set the output format (text, colorized, json, parseable)
 output-format=colorized
-
-# Include message's id in output
-include-ids=yes
-
-# Put messages in a separate file for each module
-files-output=no
 
 # Tells whether to display a full report or only the messages
 reports=yes
