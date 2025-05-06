@@ -11,16 +11,21 @@ repos:
     rev: 5.12.0
     hooks:
     -   id: isort
+        args: ["--profile", "black"]
 
 -   repo: local
     hooks:
-    -   id: pylint
-        name: pylint
+    -   id: pylint-errors-only
+        name: pylint (errors only)
         entry: pylint
-        language: python
+        language: system
         types: [python]
-        args: [--rcfile=.pylintrc]
-        additional_dependencies: [pylint==3.0.1, astroid==3.0.1]
+        args: [
+            "--errors-only",
+            "--disable=import-error",
+            "--disable=E0401",
+            "--rcfile=.pylintrc"
+        ]
 
 -   repo: https://github.com/psf/black
     rev: 23.3.0

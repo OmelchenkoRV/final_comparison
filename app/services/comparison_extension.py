@@ -15,18 +15,12 @@ import pandas as pd
 
 # Local application imports
 from app.config.constants import PROVIDER_RANGE
-from app.services.bruteforce_avx512_wrapper import (
-    find_best_solution_avx512 as find_best_solution,
-)
+from app.services.bruteforce_avx512_wrapper import find_best_solution_avx512 as find_best_solution
 from app.services.mopso import MOPSO
 from app.services.pymoo_nsga2 import run_nsga2
 
 # Import helper functions from pareto_utils
-from app.utils.pareto_utils import (
-    calculate_mse,
-    create_detailed_comparison_plots,
-    create_profit_scaling_plots,
-)
+from app.utils.pareto_utils import calculate_mse, create_detailed_comparison_plots, create_profit_scaling_plots
 from app.utils.pareto_utils import output_dir as results_output_dir
 from app.utils.pareto_utils import save_pareto_front_details
 
@@ -65,9 +59,7 @@ def _run_brute_force(
         if log_progress:
             print("\n[Brute Force] Starting brute force search...")
 
-        bf_front = find_best_solution(
-            prices, support_costs, daily_orders, n_days, num_providers
-        )
+        bf_front = find_best_solution(prices, support_costs, daily_orders, n_days, num_providers)
         if isinstance(bf_front, tuple):
             bf_front = [bf_front]
 
@@ -163,15 +155,11 @@ def _run_mopso(
         original_optimize = mopso.optimize
 
         def logged_optimize(*args, **kwargs):
-            print(
-                f"[MOPSO] Starting optimization with {mopso.num_particles} particles for {mopso.max_iter} iterations"
-            )
+            print(f"[MOPSO] Starting optimization with {mopso.num_particles} particles for {mopso.max_iter} iterations")
             # Call original method
             result = original_optimize(*args, **kwargs)
             # Additional logging at the end
-            print(
-                f"[MOPSO] Optimization complete - found {len(mopso.archive)} archive solutions"
-            )
+            print(f"[MOPSO] Optimization complete - found {len(mopso.archive)} archive solutions")
             return result
 
         # Replace the method with our logged version
@@ -267,9 +255,7 @@ def _run_nsga2(
     nsga2_runtime = time.time() - nsga2_start_time
 
     # NSGA-II returns minimization objectives, so negate them
-    nsga2_front = (
-        [(-f[0], -f[1]) for f in res.F] if res is not None and hasattr(res, "F") else []
-    )
+    nsga2_front = [(-f[0], -f[1]) for f in res.F] if res is not None and hasattr(res, "F") else []
     all_fronts["NSGA-II"] = nsga2_front
 
     # NSGA-II results
@@ -316,17 +302,9 @@ def _create_individual_plot(all_fronts, results, num_providers, output_path_dir)
     for algorithm, front in all_fronts.items():
         if front:
             xs, ys = zip(*front)
-            marker = (
-                "o" if algorithm == "MOPSO" else "s" if algorithm == "NSGA-II" else "X"
-            )
+            marker = "o" if algorithm == "MOPSO" else "s" if algorithm == "NSGA-II" else "X"
             size = 100 if algorithm == "Brute Force" else 50
-            color = (
-                "C0"
-                if algorithm == "MOPSO"
-                else "C1"
-                if algorithm == "NSGA-II"
-                else "k"
-            )
+            color = "C0" if algorithm == "MOPSO" else "C1" if algorithm == "NSGA-II" else "k"
 
             # Find the right seed index
             seed_idx = -1
@@ -354,9 +332,7 @@ def _create_individual_plot(all_fronts, results, num_providers, output_path_dir)
     ax.grid(True)
 
     # Save figure with proper path and error handling
-    output_path = os.path.join(
-        output_path_dir, f"comparison_{num_providers}_providers.png"
-    )
+    output_path = os.path.join(output_path_dir, f"comparison_{num_providers}_providers.png")
     try:
         fig.savefig(output_path)
         print(f"Successfully saved figure to {output_path}")
@@ -404,18 +380,14 @@ def _create_summary_plots(df, use_different_seeds, output_path_dir):
     fig, axs = plt.subplots(2, 2, figsize=(15, 10))
 
     # 1) Max IT profit by number of providers
-    pivot_it = df.pivot(
-        index="num_providers", columns="algorithm", values="max_it_profit"
-    )
+    pivot_it = df.pivot(index="num_providers", columns="algorithm", values="max_it_profit")
     pivot_it.plot(kind="bar", ax=axs[0, 0])
     axs[0, 0].set_title("Maximum IT Profit")
     axs[0, 0].set_xlabel("Number of Providers")
     axs[0, 0].set_ylabel("Profit")
 
     # 2) Max Provider profit by number of providers
-    pivot_prov = df.pivot(
-        index="num_providers", columns="algorithm", values="max_provider_profit"
-    )
+    pivot_prov = df.pivot(index="num_providers", columns="algorithm", values="max_provider_profit")
     pivot_prov.plot(kind="bar", ax=axs[0, 1])
     axs[0, 1].set_title("Maximum Provider Profit")
     axs[0, 1].set_xlabel("Number of Providers")
@@ -423,9 +395,7 @@ def _create_summary_plots(df, use_different_seeds, output_path_dir):
 
     # 3) MSE to brute force
     mse_df = df[df["algorithm"] != "Brute Force"]
-    pivot_mse = mse_df.pivot(
-        index="num_providers", columns="algorithm", values="mse_to_brute_force"
-    )
+    pivot_mse = mse_df.pivot(index="num_providers", columns="algorithm", values="mse_to_brute_force")
     pivot_mse.plot(kind="bar", ax=axs[1, 0])
     axs[1, 0].set_title("MSE to Brute Force")
     axs[1, 0].set_xlabel("Number of Providers")
@@ -433,9 +403,7 @@ def _create_summary_plots(df, use_different_seeds, output_path_dir):
     axs[1, 0].set_yscale("log")  # Log scale for better visualization
 
     # 4) Pareto front size
-    pivot_size = df.pivot(
-        index="num_providers", columns="algorithm", values="pareto_front_size"
-    )
+    pivot_size = df.pivot(index="num_providers", columns="algorithm", values="pareto_front_size")
     pivot_size.plot(kind="bar", ax=axs[1, 1])
     axs[1, 1].set_title("Pareto Front Size")
     axs[1, 1].set_xlabel("Number of Providers")
@@ -445,9 +413,7 @@ def _create_summary_plots(df, use_different_seeds, output_path_dir):
 
     # Add a title to the whole figure
     title = (
-        "Algorithm Comparison with Different Seeds"
-        if use_different_seeds
-        else "Algorithm Comparison with Same Seed"
+        "Algorithm Comparison with Different Seeds" if use_different_seeds else "Algorithm Comparison with Same Seed"
     )
     fig.suptitle(title, fontsize=16)
     fig.subplots_adjust(top=0.92)
@@ -587,9 +553,7 @@ def compare_algorithms_enhanced(
 
         # Plot individual comparison if requested
         if plot_individual:
-            _create_individual_plot(
-                all_fronts, results, num_providers, results_output_dir
-            )
+            _create_individual_plot(all_fronts, results, num_providers, results_output_dir)
 
     # Create DataFrame from results
     df = pd.DataFrame(results)
