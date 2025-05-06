@@ -8,7 +8,7 @@ Edit here to fine‑tune the behavior.
 
 # === MOPSO hyperparameters ===
 NUM_PARTICLES = 50  # swarm size
-MAX_ITER = 10  # iterations per optimization run
+MAX_ITER = 20  # iterations per optimization run
 BOUNDS: Tuple[float, float] = (0.0, 1.0)  # lower/upper bounds for position
 C1 = 2.0
 C2 = 2.0
