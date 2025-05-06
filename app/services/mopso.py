@@ -3,8 +3,19 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 
-from app.config import constants
-from app.config.constants import *
+from app.config.constants import (
+    BOUNDS,
+    COGNITIVE_COEFF_MAX,
+    COGNITIVE_COEFF_MIN,
+    DEFAULT_NUM_PROVIDERS,
+    INERTIA_WEIGHT_MAX,
+    INERTIA_WEIGHT_MIN,
+    MAX_ITER,
+    NUM_PARTICLES,
+    SOCIAL_COEFF_MAX,
+    SOCIAL_COEFF_MIN,
+    VELOCITY_CLIP,
+)
 from app.models.particle import Particle
 
 
@@ -15,9 +26,9 @@ class MOPSO:
         support_cost: List[float],
         daily_orders: List[List[float]],
         n_days: int,
-        num_providers: DEFAULT_NUM_PROVIDERS,
-        num_particles: NUM_PARTICLES,
-        max_iter: MAX_ITER,
+        num_providers: int = DEFAULT_NUM_PROVIDERS,
+        num_particles: int = NUM_PARTICLES,
+        max_iter: int = MAX_ITER,
         bounds: Tuple[float, float] = BOUNDS,
     ):
         # Problem data
@@ -41,6 +52,7 @@ class MOPSO:
         self.iter_history: List[int] = []
         self.best_objectives_history: List[List[float]] = []
 
+    # Rest of the code remains unchanged
     def _initialize_coefficients(self):
         # Profit coefficients d
         self.d = np.zeros((self.k, self.m))
