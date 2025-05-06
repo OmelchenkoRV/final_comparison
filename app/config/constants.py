@@ -1,4 +1,3 @@
-# app/config/constants.py
 from typing import Tuple
 
 """
