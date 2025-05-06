@@ -15,12 +15,18 @@ import pandas as pd
 
 # Local application imports
 from app.config.constants import PROVIDER_RANGE
-from app.services.bruteforce_avx512_wrapper import find_best_solution_avx512 as find_best_solution
+from app.services.bruteforce_avx512_wrapper import (
+    find_best_solution_avx512 as find_best_solution,
+)
 from app.services.mopso import MOPSO
 from app.services.pymoo_nsga2 import run_nsga2
 
 # Import helper functions from pareto_utils
-from app.utils.pareto_utils import calculate_mse, create_detailed_comparison_plots, create_profit_scaling_plots
+from app.utils.pareto_utils import (
+    calculate_mse,
+    create_detailed_comparison_plots,
+    create_profit_scaling_plots,
+)
 from app.utils.pareto_utils import output_dir as results_output_dir
 from app.utils.pareto_utils import save_pareto_front_details
 
